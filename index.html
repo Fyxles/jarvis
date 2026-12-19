@@ -101,7 +101,7 @@
   // ---------- settings ----------
   const DEFAULTS = {
     gemini: "", groq: "", or: "",
-    models: "gemini-flash-latest, gemini-flash-lite-latest",
+    models: "gemini-3.5-flash-lite, gemini-3.8-flash, gemini-3.6-flash, gemini-3.1-flash-lite, gemini-2.5-flash-lite",
     groqModel: "llama-3.3-70b-versatile",
     orModel: "openrouter/free",
     wake: "jarvis, jervis",
@@ -113,6 +113,7 @@
   };
   let S = Object.assign({}, DEFAULTS);
   try { Object.assign(S, JSON.parse(localStorage.getItem("jarvis") || "{}")); } catch (e) {}
+  S.models = (S.models || "").replace(/,\s*$/, "").replace(/-\s*(,|$)/g, "$1");
   const save = () => { try { localStorage.setItem("jarvis", JSON.stringify(S)); } catch (e) {} };
 
   // ---------- ui helpers ----------
@@ -205,7 +206,7 @@
       }, withSearch ? { tools: [{ google_search: {} }] } : {}))
     });
     let r = await timedFetch(url, mk(true));
-    if (r.status === 400) r = await timedFetch(url, mk(false)); // retry without search tool
+    if (r.status === 400 || r.status === 429) r = await timedFetch(url, mk(false)); // retry without search tool
     if (!r.ok) throw Object.assign(new Error("gemini " + r.status), { status: r.status });
     const j = await r.json();
     const parts = (((j.candidates || [])[0] || {}).content || {}).parts || [];
