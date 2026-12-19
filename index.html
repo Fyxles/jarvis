@@ -352,8 +352,8 @@
   async function speak(text) {
     speakCancel = false;
     if (S.ttsOn && S.gemini && !(cooldown.tts > Date.now())) {
-      try { await speakGemini(cleanForSpeech(text)); return; }
-      catch (e) { console.warn("gemini tts failed", e); if (speakCancel) return; cooldown.tts = Date.now() + 120000; }
+      try { await speakGemini(cleanForSpeech(text)); $("ready").textContent = "VOICE: GEMINI " + (S.ttsVoice || ""); return; }
+      catch (e) { console.warn("gemini tts failed", e); if (speakCancel) return; cooldown.tts = Date.now() + 20000; $("ready").textContent = "VOICE: PHONE (" + (e.status || e.message || "error") + ")"; }
     }
     return speakDevice(text);
   }
