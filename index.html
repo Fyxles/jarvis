@@ -189,7 +189,7 @@
   <label><input id="s_ttsOn" type="checkbox" style="width:auto"> Use Gemini natural voice (falls back to the phone voice)</label>
   <label>Gemini voice name (deep male: Charon, Orus, Fenrir, Algenib, Alnilam, Iapetus)</label>
   <input id="s_ttsVoice" type="text">
-  <label>Voice TTS model</label>
+  <label>Voice TTS models, in order (comma separated)</label>
   <input id="s_ttsModel" type="text">
   <label>Voice style prompt</label>
   <input id="s_ttsStyle" type="text">
@@ -219,7 +219,7 @@
     orModel: "openrouter/free",
     wake: "jarvis, jervis",
     lang: "en-US", voice: "", rate: 1.0, callMe: "sir", theme: "cyan",
-    ttsOn: true, ttsModel: "gemini-3.8-flash-tts", ttsVoice: "Charon",
+    ttsOn: true, ttsModel: "gemini-3.8-flash-lite-tts, gemini-3.8-flash-tts", ttsVoice: "Charon",
     ttsStyle: "Speak in a calm, refined British accent. Smooth, measured and quietly witty.",
     prompt: "You are Jarvis, a friendly, smart voice assistant living on a screen in a family's living room in the Philippines. " +
             "You talk with the whole family, so be warm, natural and conversational. Your replies are spoken aloud: " +
@@ -316,8 +316,8 @@
   // ---- Gemini natural voice ----
   let curSrc = null;
   function b64ToBytes(b64) { const bin = atob(b64), n = bin.length, u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = bin.charCodeAt(i); return u; }
-  async function speakGemini(text) {
-    const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(S.ttsModel) + ":generateContent";
+  async function speakGemini(text, model) {
+    const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
     const mk = withStyle => ({
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": S.gemini },
@@ -351,9 +351,19 @@
   }
   async function speak(text) {
     speakCancel = false;
-    if (S.ttsOn && S.gemini && !(cooldown.tts > Date.now())) {
-      try { await speakGemini(cleanForSpeech(text)); $("ready").textContent = "VOICE: GEMINI " + (S.ttsVoice || ""); return; }
-      catch (e) { console.warn("gemini tts failed", e); if (speakCancel) return; cooldown.tts = Date.now() + 20000; $("ready").textContent = "VOICE: PHONE (" + (e.status || e.message || "error") + ")"; }
+    if (S.ttsOn && S.gemini) {
+      const models = S.ttsModel.split(",").map(m => m.trim()).filter(Boolean);
+      let lastErr = "";
+      for (const m of models) {
+        if (cooldown["tts:" + m] > Date.now()) { lastErr = lastErr || "cooldown"; continue; }
+        try { await speakGemini(cleanForSpeech(text), m); $("ready").textContent = "VOICE: GEMINI " + (S.ttsVoice || ""); return; }
+        catch (e) {
+          console.warn("gemini tts failed", m, e); if (speakCancel) return;
+          cooldown["tts:" + m] = Date.now() + (e.status === 429 ? 600000 : 60000);
+          lastErr = (e.status || e.message || "error") + "";
+        }
+      }
+      $("ready").textContent = "VOICE: PHONE (" + lastErr + ")";
     }
     return speakDevice(text);
   }
@@ -566,7 +576,7 @@
     S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.callMe = $("s_call").value.trim() || "sir"; S.lang = $("s_lang").value;
     S.voice = $("s_voice").value; S.rate = Number($("s_rate").value) || 1; S.prompt = $("s_prompt").value.trim() || DEFAULTS.prompt;
     S.ttsOn = $("s_ttsOn").checked; S.ttsVoice = $("s_ttsVoice").value.trim() || DEFAULTS.ttsVoice; S.ttsModel = $("s_ttsModel").value.trim() || DEFAULTS.ttsModel; S.ttsStyle = $("s_ttsStyle").value;
-    cooldown.tts = 0;
+    Object.keys(cooldown).forEach(k => { if (k.indexOf("tts:") === 0) delete cooldown[k]; });
     save();
     if (rec) { stopRec(); rec = buildRec(); }
     $("settings").style.display = "none";
