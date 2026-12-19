@@ -139,7 +139,14 @@
     <option value="fil-PH">Filipino</option>
     <option value="en-GB">English (UK)</option>
   </select>
-  <label>Voice</label>
+  <label><input id="s_ttsOn" type="checkbox" style="width:auto"> Use Gemini natural voice (falls back to the phone voice)</label>
+  <label>Gemini voice name (deep male: Charon, Orus, Fenrir, Algenib, Alnilam, Iapetus)</label>
+  <input id="s_ttsVoice" type="text">
+  <label>Voice TTS model</label>
+  <input id="s_ttsModel" type="text">
+  <label>Voice style prompt</label>
+  <input id="s_ttsStyle" type="text">
+  <label>Phone voice (backup)</label>
   <select id="s_voice"></select>
   <label>Speaking speed</label>
   <input id="s_rate" type="number" min="0.6" max="1.6" step="0.1">
@@ -165,6 +172,8 @@
     orModel: "openrouter/free",
     wake: "jarvis, jervis",
     lang: "en-US", voice: "", rate: 1.0,
+    ttsOn: true, ttsModel: "gemini-3.8-flash-tts", ttsVoice: "Charon",
+    ttsStyle: "Say in a calm, refined British accent, smooth, measured and quietly witty: ",
     prompt: "You are Jarvis, a friendly, smart voice assistant living on a screen in a family's living room in the Philippines. " +
             "You talk with the whole family, so be warm, natural and conversational. Your replies are spoken aloud: " +
             "keep them short (usually 1 to 3 sentences), use plain spoken language, and never use markdown, lists, emojis or URLs. " +
@@ -226,7 +235,7 @@
     return out;
   }
   let speakCancel = false;
-  function speak(text) {
+  function speakDevice(text) {
     return new Promise(resolve => {
       const pieces = chunk(cleanForSpeech(text));
       speakCancel = false;
@@ -245,6 +254,47 @@
       };
       next();
     });
+  }
+
+
+  // ---- Gemini natural voice ----
+  let curSrc = null;
+  function b64ToBytes(b64) { const bin = atob(b64), n = bin.length, u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = bin.charCodeAt(i); return u; }
+  async function speakGemini(text) {
+    const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(S.ttsModel) + ":generateContent";
+    const r = await timedFetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": S.gemini },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: (S.ttsStyle || "") + text }] }],
+        generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: S.ttsVoice || "Charon" } } } }
+      })
+    }, 30000);
+    if (!r.ok) throw Object.assign(new Error("tts " + r.status), { status: r.status });
+    const j = await r.json();
+    const part = (((((j.candidates || [])[0] || {}).content || {}).parts || [])[0] || {}).inlineData;
+    if (!part || !part.data) throw new Error("no audio");
+    if (speakCancel) return;
+    const rate = Number((/rate=(\d+)/.exec(part.mimeType || "") || [])[1]) || 24000;
+    const bytes = b64ToBytes(part.data);
+    const n = Math.floor(bytes.length / 2), f = new Float32Array(n), dv = new DataView(bytes.buffer);
+    for (let i = 0; i < n; i++) f[i] = dv.getInt16(i * 2, true) / 32768;
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === "suspended") await actx.resume();
+    const buf = actx.createBuffer(1, n, rate); buf.copyToChannel(f, 0);
+    await new Promise(res => {
+      const src = actx.createBufferSource(); src.buffer = buf; src.connect(actx.destination);
+      curSrc = src; src.onended = () => { curSrc = null; res(); };
+      src.start();
+    });
+  }
+  async function speak(text) {
+    speakCancel = false;
+    if (S.ttsOn && S.gemini && !(cooldown.tts > Date.now())) {
+      try { await speakGemini(cleanForSpeech(text)); return; }
+      catch (e) { console.warn("gemini tts failed", e); if (speakCancel) return; cooldown.tts = Date.now() + 120000; }
+    }
+    return speakDevice(text);
   }
 
   // ---------- LLM providers ----------
@@ -400,7 +450,7 @@
     startRec();
   }
 
-  orb.addEventListener("click", () => { if (busy) { speakCancel = true; speechSynthesis.cancel(); } });
+  orb.addEventListener("click", () => { if (busy) { speakCancel = true; speechSynthesis.cancel(); try { curSrc && curSrc.stop(); } catch (e) {} } });
 
   // ---------- start / wake lock ----------
   async function keepAwake() {
@@ -433,6 +483,7 @@
     $("s_gemini").value = S.gemini; $("s_models").value = S.models; $("s_groq").value = S.groq; $("s_groqModel").value = S.groqModel;
     $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_lang").value = S.lang;
     $("s_rate").value = S.rate; $("s_prompt").value = S.prompt; fillVoices();
+    $("s_ttsOn").checked = !!S.ttsOn; $("s_ttsVoice").value = S.ttsVoice; $("s_ttsModel").value = S.ttsModel; $("s_ttsStyle").value = S.ttsStyle;
     $("settings").style.display = "block";
   }
   speechSynthesis.onvoiceschanged = fillVoices;
@@ -444,6 +495,8 @@
     S.or = $("s_or").value.trim(); S.orModel = $("s_orModel").value.trim();
     S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.lang = $("s_lang").value;
     S.voice = $("s_voice").value; S.rate = Number($("s_rate").value) || 1; S.prompt = $("s_prompt").value.trim() || DEFAULTS.prompt;
+    S.ttsOn = $("s_ttsOn").checked; S.ttsVoice = $("s_ttsVoice").value.trim() || DEFAULTS.ttsVoice; S.ttsModel = $("s_ttsModel").value.trim() || DEFAULTS.ttsModel; S.ttsStyle = $("s_ttsStyle").value;
+    cooldown.tts = 0;
     save();
     if (rec) { stopRec(); rec = buildRec(); }
     $("settings").style.display = "none";
