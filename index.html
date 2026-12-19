@@ -41,6 +41,7 @@
 </style>
 </head>
 <body>
+<script>window.onerror=function(m,u,l,c){var e=document.getElementById("status");if(e){e.style.color="#ff8a8a";e.textContent="Error: "+m+" (line "+l+")";}};</script>
 <div id="app">
   <div id="clock"></div>
   <button id="gear" aria-label="Settings">⚙</button>
@@ -95,6 +96,7 @@
 <script>
 (() => {
   "use strict";
+  if (!window.speechSynthesis) { window.speechSynthesis = { getVoices(){return [];}, cancel(){}, speak(){}, onvoiceschanged:null }; }
 
   // ---------- settings ----------
   const DEFAULTS = {
@@ -126,6 +128,7 @@
   let history = [];           // [{role:'user'|'model', text}]
   let lastTurn = 0;
   let activeTimer = null;
+  let lastErrs = [];
   const cooldown = {};        // provider -> timestamp until which we skip it
   const ACTIVE_MS = 25000;
 
@@ -240,6 +243,7 @@
     const list = providers();
     if (!list.length) return "I need an API key first. Please open the settings.";
     // try providers not in cooldown first, then the rest as a last resort
+    lastErrs = [];
     const now = Date.now();
     const ordered = list.filter(p => !(cooldown[p.id] > now)).concat(list.filter(p => cooldown[p.id] > now));
     for (const p of ordered) {
@@ -250,6 +254,7 @@
       } catch (e) {
         console.warn("provider failed", p.id, e);
         const st = e.status;
+        lastErrs.push(p.id + " -> " + (st || e.name + ": " + e.message));
         cooldown[p.id] = Date.now() + (st === 429 ? 90000 : 30000);
       }
     }
@@ -323,7 +328,7 @@
     replyEl.textContent = "";
     setState("thinking", "Thinking…");
     const answer = await ask(question);
-    replyEl.textContent = answer;
+    replyEl.textContent = answer + (lastErrs.length && /having trouble/.test(answer) ? "\n\n[" + lastErrs.join(" | ") + "]" : "");
     setState("speaking", "Speaking… (tap to stop)");
     await speak(answer);
     busy = false;
