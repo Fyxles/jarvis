@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#05080f">
+<title>Jarvis</title>
+<style>
+  :root { --bg:#05080f; --fg:#d7e6ff; --dim:#6f86a8; --accent:#4fb3ff; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; overflow:hidden; }
+  #app { height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:16px; text-align:center; }
+  #clock { position:absolute; top:14px; left:18px; font-size:15px; color:var(--dim); }
+  #gear { position:absolute; top:6px; right:8px; font-size:22px; color:var(--dim); opacity:.35; padding:8px; background:none; border:0; }
+  #orb { width:46vmin; height:46vmin; border-radius:50%; margin:3vh 0;
+    background:radial-gradient(circle at 35% 30%, #9ad7ff, var(--accent) 45%, #0b2a4d 100%);
+    box-shadow:0 0 40px 6px rgba(79,179,255,.35); transition:transform .3s, opacity .3s, box-shadow .3s; opacity:.35; }
+  #orb.idle { animation:breathe 5s ease-in-out infinite; }
+  #orb.listening { opacity:1; animation:pulse 1.4s ease-in-out infinite; box-shadow:0 0 70px 14px rgba(79,179,255,.6); }
+  #orb.thinking { opacity:.9; animation:spin 1.2s linear infinite;
+    background:conic-gradient(from 0deg,#0b2a4d,var(--accent),#9ad7ff,#0b2a4d); }
+  #orb.speaking { opacity:1; animation:talk .6s ease-in-out infinite; box-shadow:0 0 80px 18px rgba(120,220,255,.65); }
+  @keyframes breathe { 0%,100%{transform:scale(.96)} 50%{transform:scale(1.02)} }
+  @keyframes pulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.07)} }
+  @keyframes spin { to{transform:rotate(360deg)} }
+  @keyframes talk { 0%,100%{transform:scale(1)} 50%{transform:scale(1.12)} }
+  #status { font-size:18px; color:var(--accent); min-height:26px; letter-spacing:.04em; }
+  #heard { margin-top:10px; font-size:16px; color:var(--dim); min-height:22px; max-width:90%; }
+  #reply { margin-top:8px; font-size:20px; line-height:1.35; max-width:92%; max-height:28vh; overflow:auto; }
+  #start { position:absolute; inset:0; background:rgba(5,8,15,.94); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; z-index:5; }
+  button.big { font-size:22px; padding:16px 34px; border-radius:40px; border:0; background:var(--accent); color:#04101f; font-weight:600; }
+  #settings { position:absolute; inset:0; background:#0a111d; z-index:10; display:none; overflow:auto; padding:18px; text-align:left; }
+  #settings h2 { margin:6px 0 14px; }
+  #settings label { display:block; margin:12px 0 4px; font-size:13px; color:var(--dim); }
+  #settings input, #settings select, #settings textarea { width:100%; padding:10px; border-radius:8px; border:1px solid #223049; background:#0e1726; color:var(--fg); font-size:15px; }
+  #settings .row { display:flex; gap:10px; margin-top:18px; }
+  #settings button { flex:1; padding:12px; border-radius:10px; border:0; font-size:16px; }
+  .save { background:var(--accent); color:#04101f; font-weight:600; } .cancel { background:#1a2538; color:var(--fg); }
+  small { color:var(--dim); }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="clock"></div>
+  <button id="gear" aria-label="Settings">⚙</button>
+  <div id="orb" class="idle"></div>
+  <div id="status">Starting…</div>
+  <div id="heard"></div>
+  <div id="reply"></div>
+</div>
+
+<div id="start">
+  <div style="font-size:34px;font-weight:700;letter-spacing:.1em">JARVIS</div>
+  <small id="startNote">Tap to wake me up</small>
+  <button class="big" id="startBtn">Start</button>
+</div>
+
+<div id="settings">
+  <h2>Jarvis settings</h2>
+  <label>Gemini API key (aistudio.google.com)</label>
+  <input id="s_gemini" type="password" autocomplete="off">
+  <label>Gemini models, in order (comma separated)</label>
+  <input id="s_models" type="text">
+  <label>Groq API key (optional fallback)</label>
+  <input id="s_groq" type="password" autocomplete="off">
+  <label>Groq model</label>
+  <input id="s_groqModel" type="text">
+  <label>OpenRouter API key (optional fallback)</label>
+  <input id="s_or" type="password" autocomplete="off">
+  <label>OpenRouter model</label>
+  <input id="s_orModel" type="text">
+  <label>Wake words (comma separated)</label>
+  <input id="s_wake" type="text">
+  <label>Speech recognition language</label>
+  <select id="s_lang">
+    <option value="en-US">English (US)</option>
+    <option value="en-PH">English (Philippines)</option>
+    <option value="fil-PH">Filipino</option>
+    <option value="en-GB">English (UK)</option>
+  </select>
+  <label>Voice</label>
+  <select id="s_voice"></select>
+  <label>Speaking speed</label>
+  <input id="s_rate" type="number" min="0.6" max="1.6" step="0.1">
+  <label>Personality / instructions</label>
+  <textarea id="s_prompt" rows="6"></textarea>
+  <div class="row">
+    <button class="cancel" id="s_cancel">Close</button>
+    <button class="save" id="s_save">Save</button>
+  </div>
+  <p><small>Keys are stored only on this phone (in this browser), never in the page code.</small></p>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  // ---------- settings ----------
+  const DEFAULTS = {
+    gemini: "", groq: "", or: "",
+    models: "gemini-flash-latest, gemini-flash-lite-latest",
+    groqModel: "llama-3.3-70b-versatile",
+    orModel: "openrouter/free",
+    wake: "jarvis, jervis",
+    lang: "en-US", voice: "", rate: 1.0,
+    prompt: "You are Jarvis, a friendly, smart voice assistant living on a screen in a family's living room in the Philippines. " +
+            "You talk with the whole family, so be warm, natural and conversational. Your replies are spoken aloud: " +
+            "keep them short (usually 1 to 3 sentences), use plain spoken language, and never use markdown, lists, emojis or URLs. " +
+            "Use web search for anything current or factual that could have changed. If you aren't sure, say so briefly."
+  };
+  let S = Object.assign({}, DEFAULTS);
+  try { Object.assign(S, JSON.parse(localStorage.getItem("jarvis") || "{}")); } catch (e) {}
+  const save = () => { try { localStorage.setItem("jarvis", JSON.stringify(S)); } catch (e) {} };
+
+  // ---------- ui helpers ----------
+  const $ = id => document.getElementById(id);
+  const orb = $("orb"), statusEl = $("status"), heardEl = $("heard"), replyEl = $("reply");
+  const setState = (cls, text) => { orb.className = cls; statusEl.textContent = text || ""; };
+  setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}); }, 1000);
+
+  // ---------- state ----------
+  let mode = "idle";          // idle (waiting for wake word) | active (in conversation)
+  let busy = false;           // thinking or speaking
+  let wantListen = false;
+  let history = [];           // [{role:'user'|'model', text}]
+  let lastTurn = 0;
+  let activeTimer = null;
+  const cooldown = {};        // provider -> timestamp until which we skip it
+  const ACTIVE_MS = 25000;
+
+  // ---------- sounds ----------
+  let actx;
+  function beep(freq = 880, dur = 0.12) {
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.frequency.value = freq; o.connect(g); g.connect(actx.destination);
+      g.gain.setValueAtTime(0.15, actx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur);
+      o.start(); o.stop(actx.currentTime + dur);
+    } catch (e) {}
+  }
+
+  // ---------- speech synthesis ----------
+  function pickVoice() {
+    const vs = speechSynthesis.getVoices();
+    return vs.find(v => v.name === S.voice) || vs.find(v => /en[-_]US/i.test(v.lang)) || vs[0] || null;
+  }
+  function cleanForSpeech(t) {
+    return t.replace(/```[\s\S]*?```/g, " ").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+            .replace(/https?:\/\/\S+/g, "").replace(/[*_#`>~]/g, "").replace(/\s+/g, " ").trim();
+  }
+  function chunk(text) {
+    const parts = text.match(/[^.!?\n]+[.!?]*/g) || [text];
+    const out = []; let cur = "";
+    for (const p of parts) {
+      if ((cur + p).length > 180 && cur) { out.push(cur.trim()); cur = p; } else cur += p;
+    }
+    if (cur.trim()) out.push(cur.trim());
+    return out;
+  }
+  let speakCancel = false;
+  function speak(text) {
+    return new Promise(resolve => {
+      const pieces = chunk(cleanForSpeech(text));
+      speakCancel = false;
+      speechSynthesis.cancel();
+      let i = 0;
+      const next = () => {
+        if (speakCancel || i >= pieces.length) return resolve();
+        const u = new SpeechSynthesisUtterance(pieces[i++]);
+        const v = pickVoice(); if (v) u.voice = v;
+        u.rate = Number(S.rate) || 1; u.lang = (v && v.lang) || "en-US";
+        let done = false;
+        const fin = () => { if (!done) { done = true; clearTimeout(t); next(); } };
+        const t = setTimeout(fin, pieces[i - 1].length * 110 + 4000); // safety net
+        u.onend = fin; u.onerror = fin;
+        speechSynthesis.speak(u);
+      };
+      next();
+    });
+  }
+
+  // ---------- LLM providers ----------
+  function sysPrompt() {
+    return S.prompt + " The current date and time is " + new Date().toLocaleString("en-PH", { dateStyle: "full", timeStyle: "short" }) + ".";
+  }
+  async function timedFetch(url, opts, ms = 20000) {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
+    try { return await fetch(url, Object.assign({ signal: ctl.signal }, opts)); } finally { clearTimeout(t); }
+  }
+  async function askGemini(model, msgs) {
+    const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
+    const mk = withSearch => ({
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": S.gemini },
+      body: JSON.stringify(Object.assign({
+        systemInstruction: { parts: [{ text: sysPrompt() }] },
+        contents: msgs.map(m => ({ role: m.role, parts: [{ text: m.text }] })),
+        generationConfig: { maxOutputTokens: 600 }
+      }, withSearch ? { tools: [{ google_search: {} }] } : {}))
+    });
+    let r = await timedFetch(url, mk(true));
+    if (r.status === 400) r = await timedFetch(url, mk(false)); // retry without search tool
+    if (!r.ok) throw Object.assign(new Error("gemini " + r.status), { status: r.status });
+    const j = await r.json();
+    const parts = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+    const text = parts.map(p => p.text || "").join(" ").trim();
+    if (!text) throw new Error("empty");
+    return text;
+  }
+  async function askOpenAICompat(url, key, model, msgs, extraHeaders) {
+    const r = await timedFetch(url, {
+      method: "POST",
+      headers: Object.assign({ "Content-Type": "application/json", "Authorization": "Bearer " + key }, extraHeaders || {}),
+      body: JSON.stringify({
+        model, max_tokens: 400,
+        messages: [{ role: "system", content: sysPrompt() }].concat(msgs.map(m => ({ role: m.role === "model" ? "assistant" : "user", content: m.text })))
+      })
+    });
+    if (!r.ok) throw Object.assign(new Error("http " + r.status), { status: r.status });
+    const j = await r.json();
+    const text = (((j.choices || [])[0] || {}).message || {}).content;
+    if (!text || !text.trim()) throw new Error("empty");
+    return text.trim();
+  }
+  function providers() {
+    const list = [];
+    if (S.gemini) S.models.split(",").map(s => s.trim()).filter(Boolean).forEach(m =>
+      list.push({ id: "gemini:" + m, run: msgs => askGemini(m, msgs) }));
+    if (S.groq && S.groqModel) list.push({ id: "groq", run: msgs => askOpenAICompat("https://api.groq.com/openai/v1/chat/completions", S.groq, S.groqModel, msgs) });
+    if (S.or && S.orModel) list.push({ id: "or", run: msgs => askOpenAICompat("https://openrouter.ai/api/v1/chat/completions", S.or, S.orModel, msgs, { "X-Title": "Jarvis" }) });
+    return list;
+  }
+  async function ask(question) {
+    if (Date.now() - lastTurn > 10 * 60 * 1000) history = [];
+    history.push({ role: "user", text: question });
+    history = history.slice(-14);
+    const list = providers();
+    if (!list.length) return "I need an API key first. Please open the settings.";
+    // try providers not in cooldown first, then the rest as a last resort
+    const now = Date.now();
+    const ordered = list.filter(p => !(cooldown[p.id] > now)).concat(list.filter(p => cooldown[p.id] > now));
+    for (const p of ordered) {
+      try {
+        const text = await p.run(history);
+        history.push({ role: "model", text }); lastTurn = Date.now();
+        return text;
+      } catch (e) {
+        console.warn("provider failed", p.id, e);
+        const st = e.status;
+        cooldown[p.id] = Date.now() + (st === 429 ? 90000 : 30000);
+      }
+    }
+    history.pop();
+    return "Sorry, I'm having trouble reaching the internet right now. Please try again in a moment.";
+  }
+
+  // ---------- speech recognition ----------
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null;
+  function buildRec() {
+    if (!SR) return null;
+    const r = new SR();
+    r.continuous = true; r.interimResults = true; r.lang = S.lang; r.maxAlternatives = 1;
+    r.onresult = e => {
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const res = e.results[i], txt = res[0].transcript;
+        if (res.isFinal) onFinal(txt.trim()); else interim += txt;
+      }
+      if (interim) heardEl.textContent = interim;
+    };
+    r.onerror = e => {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+        wantListen = false; setState("idle", "Microphone is blocked. Allow it in the browser settings.");
+      }
+    };
+    r.onend = () => { if (wantListen && !busy) setTimeout(startRec, 250); };
+    return r;
+  }
+  function startRec() {
+    if (!wantListen || busy || !rec) return;
+    try { rec.start(); } catch (e) { /* already started */ }
+  }
+  function stopRec() { try { rec && rec.abort(); } catch (e) {} }
+
+  function wakeRegex() {
+    const words = S.wake.split(",").map(s => s.trim()).filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    return new RegExp("\\b(?:hey|hi|ok|okay|yo)?\\s*(?:" + words.join("|") + ")\\b[,.!?]*\\s*(.*)$", "i");
+  }
+
+  function enterActive() {
+    mode = "active";
+    setState("listening", "Listening…");
+    clearTimeout(activeTimer);
+    activeTimer = setTimeout(() => { mode = "idle"; setState("idle", "Say “Hey Jarvis”"); heardEl.textContent = ""; }, ACTIVE_MS);
+  }
+
+  function onFinal(text) {
+    if (busy || !text) return;
+    heardEl.textContent = text;
+    let question = null;
+    const m = text.match(wakeRegex());
+    if (mode === "idle") {
+      if (!m) return;                         // not for us
+      beep(880);
+      question = (m[1] || "").trim();
+      if (!question) { enterActive(); return; }
+    } else {
+      question = m ? ((m[1] || "").trim() || null) : text;
+      if (!question) { enterActive(); return; }
+    }
+    if (/^(thanks?|thank you|goodbye|bye|that'?s all|stop|never ?mind|cancel)\b/i.test(question) && question.split(/\s+/).length <= 4) {
+      beep(520); clearTimeout(activeTimer); mode = "idle"; setState("idle", "Say “Hey Jarvis”"); return;
+    }
+    handle(question);
+  }
+
+  async function handle(question) {
+    busy = true; clearTimeout(activeTimer); stopRec();
+    replyEl.textContent = "";
+    setState("thinking", "Thinking…");
+    const answer = await ask(question);
+    replyEl.textContent = answer;
+    setState("speaking", "Speaking… (tap to stop)");
+    await speak(answer);
+    busy = false;
+    enterActive();
+    startRec();
+  }
+
+  orb.addEventListener("click", () => { if (busy) { speakCancel = true; speechSynthesis.cancel(); } });
+
+  // ---------- start / wake lock ----------
+  async function keepAwake() {
+    try { if ("wakeLock" in navigator) { await navigator.wakeLock.request("screen"); } } catch (e) {}
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && wantListen) { keepAwake(); startRec(); } });
+
+  $("startBtn").addEventListener("click", async () => {
+    if (!SR) { $("startNote").textContent = "This browser has no speech recognition. Open this page in Chrome."; return; }
+    try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach(t => t.stop()); }
+    catch (e) { $("startNote").textContent = "Microphone permission is needed."; return; }
+    $("start").style.display = "none";
+    beep(660); keepAwake();
+    speechSynthesis.getVoices();
+    rec = buildRec(); wantListen = true; mode = "idle";
+    setState("idle", "Say “Hey Jarvis”");
+    startRec();
+    if (!S.gemini && !S.groq && !S.or) openSettings();
+  });
+
+  // ---------- settings UI ----------
+  function fillVoices() {
+    const sel = $("s_voice"); sel.innerHTML = "";
+    const vs = speechSynthesis.getVoices();
+    const auto = document.createElement("option"); auto.value = ""; auto.textContent = "Automatic"; sel.appendChild(auto);
+    vs.forEach(v => { const o = document.createElement("option"); o.value = v.name; o.textContent = v.name + " (" + v.lang + ")"; sel.appendChild(o); });
+    sel.value = S.voice;
+  }
+  function openSettings() {
+    $("s_gemini").value = S.gemini; $("s_models").value = S.models; $("s_groq").value = S.groq; $("s_groqModel").value = S.groqModel;
+    $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_lang").value = S.lang;
+    $("s_rate").value = S.rate; $("s_prompt").value = S.prompt; fillVoices();
+    $("settings").style.display = "block";
+  }
+  speechSynthesis.onvoiceschanged = fillVoices;
+  $("gear").addEventListener("click", openSettings);
+  $("s_cancel").addEventListener("click", () => { $("settings").style.display = "none"; });
+  $("s_save").addEventListener("click", () => {
+    S.gemini = $("s_gemini").value.trim(); S.models = $("s_models").value.trim() || DEFAULTS.models;
+    S.groq = $("s_groq").value.trim(); S.groqModel = $("s_groqModel").value.trim();
+    S.or = $("s_or").value.trim(); S.orModel = $("s_orModel").value.trim();
+    S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.lang = $("s_lang").value;
+    S.voice = $("s_voice").value; S.rate = Number($("s_rate").value) || 1; S.prompt = $("s_prompt").value.trim() || DEFAULTS.prompt;
+    save();
+    if (rec) { stopRec(); rec = buildRec(); }
+    $("settings").style.display = "none";
+    setState("idle", wantListen ? "Say “Hey Jarvis”" : "Ready");
+    if (wantListen) startRec();
+  });
+
+  setState("idle", "Ready");
+})();
+</script>
+</body>
+</html>
