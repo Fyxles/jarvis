@@ -186,6 +186,18 @@
     <option value="fil-PH">Filipino</option>
     <option value="en-GB">English (UK)</option>
   </select>
+  <label><input id="s_kOn" type="checkbox" style="width:auto"> Use on-device Kokoro voice (free, unlimited; downloads about 90 MB the first time)</label>
+  <label>Kokoro voice</label>
+  <select id="s_kVoice">
+    <option value="bm_george">George (British, male)</option>
+    <option value="bm_fable">Fable (British, male)</option>
+    <option value="bm_lewis">Lewis (British, male)</option>
+    <option value="bm_daniel">Daniel (British, male)</option>
+    <option value="am_michael">Michael (American, male)</option>
+    <option value="am_fenrir">Fenrir (American, male)</option>
+  </select>
+  <label>Kokoro quality (q8 = better, q4 = faster on a weak phone)</label>
+  <select id="s_kDtype"><option value="q8">q8</option><option value="q4">q4</option></select>
   <label><input id="s_ttsOn" type="checkbox" style="width:auto"> Use Gemini natural voice (falls back to the phone voice)</label>
   <label>Gemini voice name (deep male: Charon, Orus, Fenrir, Algenib, Alnilam, Iapetus)</label>
   <input id="s_ttsVoice" type="text">
@@ -219,6 +231,7 @@
     orModel: "openrouter/free",
     wake: "jarvis, jervis",
     lang: "en-US", voice: "", rate: 1.0, callMe: "sir", theme: "cyan",
+    kOn: true, kVoice: "bm_george", kDtype: "q8",
     ttsOn: true, ttsModel: "gemini-3.8-flash-lite-tts, gemini-3.8-flash-tts", ttsVoice: "Charon",
     ttsStyle: "Speak in a calm, refined British accent. Smooth, measured and quietly witty.",
     prompt: "You are Jarvis, a friendly, smart voice assistant living on a screen in a family's living room in the Philippines. " +
@@ -349,8 +362,56 @@
       src.start();
     });
   }
+
+  // ---- Kokoro on-device voice (free, unlimited, runs in the page) ----
+  let kokoro = null, kState = "idle";
+  async function loadKokoro() {
+    if (!S.kOn || kokoro || kState === "loading") return;
+    kState = "loading";
+    try {
+      $("ready").textContent = "LOADING VOICE…";
+      const mod = await import("https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js");
+      kokoro = await mod.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
+        dtype: S.kDtype || "q8", device: "wasm",
+        progress_callback: p => { if (p && p.status === "progress" && typeof p.progress === "number") $("ready").textContent = "LOADING VOICE " + Math.round(p.progress) + "%"; }
+      });
+      kState = "ready"; $("ready").textContent = "VOICE: KOKORO READY";
+    } catch (e) {
+      console.warn("kokoro load failed", e); kState = "failed";
+      $("ready").textContent = "KOKORO FAILED: " + String((e && e.message) || e).slice(0, 40);
+    }
+  }
+  function playF32(f, rate) {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const n = f.length, fade = Math.min(n, Math.floor(rate * 0.02)), tail = Math.floor(rate * 0.12);
+    const out = new Float32Array(n + tail); out.set(f, 0);
+    for (let i = 0; i < fade; i++) { const g = i / fade; out[i] *= g; out[n - 1 - i] *= g; }
+    const buf = actx.createBuffer(1, out.length, rate); buf.copyToChannel(out, 0);
+    return new Promise(res => {
+      const src = actx.createBufferSource(); src.buffer = buf; src.connect(actx.destination);
+      curSrc = src; src.onended = () => { curSrc = null; res(); }; src.start();
+    });
+  }
+  async function speakKokoro(text) {
+    if (actx && actx.state === "suspended") await actx.resume();
+    const pieces = chunk(text);
+    const gen = t => kokoro.generate(t, { voice: S.kVoice || "bm_george", speed: Number(S.rate) || 1 });
+    let next = pieces.length ? gen(pieces[0]) : null;
+    for (let i = 0; i < pieces.length; i++) {
+      const a = await next;
+      if (speakCancel) return;
+      next = i + 1 < pieces.length ? gen(pieces[i + 1]) : null;   // prepare the next sentence while this one plays
+      await playF32(a.audio, a.sampling_rate || 24000);
+      if (speakCancel) return;
+    }
+    $("ready").textContent = "VOICE: KOKORO " + (S.kVoice || "");
+  }
   async function speak(text) {
     speakCancel = false;
+    if (S.kOn && kokoro) {
+      try { await speakKokoro(cleanForSpeech(text)); return; }
+      catch (e) { console.warn("kokoro speak failed", e); if (speakCancel) return; $("ready").textContent = "KOKORO ERROR: " + String((e && e.message) || e).slice(0, 30); }
+    }
     if (S.ttsOn && S.gemini) {
       const models = S.ttsModel.split(",").map(m => m.trim()).filter(Boolean);
       let lastErr = "";
@@ -547,7 +608,7 @@
     speechSynthesis.getVoices();
     rec = buildRec(); wantListen = true; mode = "idle";
     setState("idle", "Say “Hey Jarvis”");
-    startRec(); renderGreeting();
+    loadKokoro(); startRec(); renderGreeting();
     if (!S.gemini && !S.groq && !S.or) openSettings(); else greet("Jarvis is online.");
   });
 
@@ -563,7 +624,7 @@
     $("s_gemini").value = S.gemini; $("s_models").value = S.models; $("s_groq").value = S.groq; $("s_groqModel").value = S.groqModel;
     $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_call").value = S.callMe; $("s_lang").value = S.lang;
     $("s_rate").value = S.rate; $("s_prompt").value = S.prompt; fillVoices();
-    $("s_ttsOn").checked = !!S.ttsOn; $("s_ttsVoice").value = S.ttsVoice; $("s_ttsModel").value = S.ttsModel; $("s_ttsStyle").value = S.ttsStyle;
+    $("s_kOn").checked = !!S.kOn; $("s_kVoice").value = S.kVoice; $("s_kDtype").value = S.kDtype; $("s_ttsOn").checked = !!S.ttsOn; $("s_ttsVoice").value = S.ttsVoice; $("s_ttsModel").value = S.ttsModel; $("s_ttsStyle").value = S.ttsStyle;
     $("settings").style.display = "block";
   }
   speechSynthesis.onvoiceschanged = fillVoices;
@@ -578,6 +639,7 @@
     S.ttsOn = $("s_ttsOn").checked; S.ttsVoice = $("s_ttsVoice").value.trim() || DEFAULTS.ttsVoice; S.ttsModel = $("s_ttsModel").value.trim() || DEFAULTS.ttsModel; S.ttsStyle = $("s_ttsStyle").value;
     Object.keys(cooldown).forEach(k => { if (k.indexOf("tts:") === 0) delete cooldown[k]; });
     save();
+    S.kOn = $("s_kOn").checked; S.kVoice = $("s_kVoice").value; S.kDtype = $("s_kDtype").value; save(); if (S.kOn) loadKokoro();
     if (rec) { stopRec(); rec = buildRec(); }
     $("settings").style.display = "none";
     setState("idle", wantListen ? "Say “Hey Jarvis”" : "Ready");
