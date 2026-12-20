@@ -24,9 +24,9 @@
   .bl{ bottom:6px; left:6px; border-right:0; border-top:0 } .br{ bottom:6px; right:6px; border-left:0; border-top:0 }
   header { position:relative; display:flex; justify-content:space-between; align-items:center; padding:8px 8px 0; }
   .title { font-size:14px; font-weight:700; letter-spacing:.32em; color:var(--cl); }
-  .hr { display:flex; align-items:center; gap:8px; }
-  #clock { font:20px "Share Tech Mono",monospace; letter-spacing:.1em; color:var(--cl); }
-  #ready { font:9px "Share Tech Mono",monospace; letter-spacing:.2em; color:var(--dim); max-width:150px; text-align:right; }
+  .hr { display:flex; align-items:center; gap:7px; }
+  #clock { font:17px "Share Tech Mono",monospace; letter-spacing:.06em; color:var(--cl); white-space:nowrap; }
+  #ready { font:8px "Share Tech Mono",monospace; letter-spacing:.12em; color:var(--dim); max-width:84px; text-align:right; line-height:1.2; }
   #gear { background:none; border:0; color:var(--dim); font-size:18px; opacity:.45; padding:0; }
   #wrap { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
   #wrap { padding-top:14px; }
@@ -65,6 +65,12 @@
   .card.on { display:block; } .card .h { display:none; }
   #reply { padding:8px 12px; font-size:18px; line-height:1.35; max-height:22vh; overflow:auto; white-space:pre-wrap; }
   .hidden { display:none; }
+  #mic { width:9px; height:9px; border-radius:50%; background:#37474f; display:inline-block; }
+  #mic.on { background:#3dffb8; box-shadow:0 0 8px #3dffb8; }
+  .ctrls { position:relative; display:flex; justify-content:center; gap:8px; margin-top:8px; }
+  #mic.clap { background:var(--alt); box-shadow:0 0 8px var(--alt); }
+  #sleepBtn, #clapBtn { font:10px "Share Tech Mono",monospace; letter-spacing:.2em; color:var(--c); background:rgba(var(--rgb),.08); border:1px solid rgba(var(--rgb),.4); padding:5px 9px; }
+  body.sleeping #orb { opacity:.35; } body.sleeping .layer, body.sleeping .glow { animation-play-state:paused; }
   @media (orientation:landscape) and (max-height:520px) { #orb { max-height:min(62vh,260px); } #reply { max-height:26vh; font-size:16px; } }
   #start { position:absolute; inset:0; background:rgba(2,6,12,.95); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; z-index:20; }
   #start .t { font-size:36px; font-weight:300; letter-spacing:.5em; color:var(--c); text-shadow:0 0 18px rgba(61,224,255,.7); padding-left:.5em; }
@@ -86,8 +92,9 @@
   <div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
   <header>
     <div class="title">JARVIS</div>
-    <div class="hr"><div id="ready">VOICE READY</div><span id="clock">--:--</span><button id="gear" aria-label="Settings">⚙</button></div>
+    <div class="hr"><div id="ready">VOICE READY</div><span id="mic" title="Microphone"></span><span id="clock">--:--</span><button id="gear" aria-label="Settings">⚙</button></div>
   </header>
+  <div class="ctrls"><button id="clapBtn">CLAP: OFF</button><button id="sleepBtn" aria-label="Sleep">SLEEP</button></div>
   <div id="wrap">
     <div><div id="greet">Hello.</div><div id="greetSub"></div></div>
     <div class="ringwrap">
@@ -128,10 +135,13 @@
   <input id="s_or" type="password" autocomplete="off">
   <label>OpenRouter model</label>
   <input id="s_orModel" type="text">
-  <label>What should Jarvis call you? (sir, ma'am, boss, your name…)</label>
+  <label>What should Jarvis call you? (optional: sir, boss, your name…)</label>
   <input id="s_call" type="text">
   <label>Wake words (comma separated)</label>
   <input id="s_wake" type="text">
+  <label><input id="s_clapOn" type="checkbox" style="width:auto"> Clap twice to wake Jarvis from sleep</label>
+  <label>Clap sensitivity</label>
+  <select id="s_clapSens"><option value="low">Low (loud claps only)</option><option value="normal">Normal</option><option value="high">High (picks up soft claps)</option></select>
   <label>Colour theme</label>
   <select id="s_theme"><option value="cyan">Cyan</option><option value="blue">Blue</option><option value="ember">Ember</option><option value="ice">Ice</option></select>
   <label>Speech recognition language</label>
@@ -192,7 +202,7 @@
     groqModel: "llama-3.3-70b-versatile",
     orModel: "openrouter/free",
     wake: "jarvis, jervis",
-    lang: "en-US", voice: "", rate: 1.0, callMe: "sir", theme: "cyan",
+    lang: "en-US", voice: "", rate: 1.0, callMe: "", cmv: 1, clapOn: false, clapSens: "normal", theme: "cyan",
     fOn: true, fKey: "", fId: "612b878b113047d9a770c069c8b4fdfe", fModel: "s2.1-pro-free",
     kOn: true, kVoice: "bm_george", kDtype: "q8",
     ttsOn: true, ttsModel: "gemini-3.8-flash-lite-tts, gemini-3.8-flash-tts", ttsVoice: "Charon",
@@ -206,6 +216,7 @@
   try { Object.assign(S, JSON.parse(localStorage.getItem("jarvis") || "{}")); } catch (e) {}
   if (/:\s*$/.test(S.ttsStyle || "")) S.ttsStyle = DEFAULTS.ttsStyle;
   if (S.fModel === "s1") S.fModel = "s2.1-pro-free";
+  if (!S.cmv) { if (S.callMe === "sir") S.callMe = ""; S.cmv = 1; }
   S.models = (S.models || "").replace(/,\s*$/, "").replace(/-\s*(,|$)/g, "$1");
   const save = () => { try { localStorage.setItem("jarvis", JSON.stringify(S)); } catch (e) {} };
 
@@ -218,10 +229,10 @@
   const setState = (cls, text) => { orb.className = cls; ["idle","listening","thinking","speaking"].forEach(c => document.body.classList.toggle(c, c === cls)); $("cstate").textContent = (LBL[cls] || cls).toUpperCase(); $("csub").textContent = cls === "idle" ? "SAY HEY JARVIS" : cls.toUpperCase(); statusEl.textContent = text || ""; $("p_mode").textContent = LBL[cls] || cls; };
   let lastClock = ""; const tick = () => { const t = new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}); if (t !== lastClock) { lastClock = t; $("clock").textContent = t; } };
   function partOfDay() { const h = new Date().getHours(); return h >= 5 && h < 12 ? "Good morning" : h >= 12 && h < 18 ? "Good afternoon" : "Good evening"; }
-  function callMe() { return (S.callMe || "sir").trim(); }
+  function callMe() { return (S.callMe || "").trim(); }
   let lastGreet = "";
   function renderGreeting() {
-    const h = partOfDay() + ", <em>" + callMe().replace(/[<>&]/g, "") + "</em>.", sub = wantListen ? "Say “Hey Jarvis” and ask me anything." : "Tap start to wake me up.";
+    const h = partOfDay() + (callMe() ? ", <em>" + callMe().replace(/[<>&]/g, "") + "</em>" : "") + ".", sub = wantListen ? "Say “Hey Jarvis” and ask me anything." : "Tap start to wake me up.";
     if (h + sub === lastGreet) return; lastGreet = h + sub;
     $("greet").innerHTML = h; $("greetSub").textContent = sub;
   }
@@ -451,7 +462,7 @@ self.onmessage = async (e) => {
 
   // ---------- LLM providers ----------
   function sysPrompt() {
-    return S.prompt + " Address the user as \"" + callMe() + "\" occasionally. The current date and time is " + new Date().toLocaleString("en-PH", { dateStyle: "full", timeStyle: "short" }) + ".";
+    return S.prompt + (callMe() ? " Address the user as \"" + callMe() + "\" occasionally." : "") + " The current date and time is " + new Date().toLocaleString("en-PH", { dateStyle: "full", timeStyle: "short" }) + ".";
   }
   async function timedFetch(url, opts, ms = 20000) {
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
@@ -529,7 +540,8 @@ self.onmessage = async (e) => {
 
   // ---------- speech recognition ----------
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let rec = null;
+  let rec = null, recActive = false, sleeping = false;
+  const updMic = () => { const m = $("mic"); if (m) m.className = recActive ? "on" : ""; };
   function buildRec() {
     if (!SR) return null;
     const r = new SR();
@@ -542,19 +554,21 @@ self.onmessage = async (e) => {
       }
       if (interim) heardEl.textContent = interim;
     };
+    r.onstart = () => { recActive = true; updMic(); };
     r.onerror = e => {
       if (e.error === "not-allowed" || e.error === "service-not-allowed") {
         wantListen = false; setState("idle", "Microphone is blocked. Allow it in the browser settings.");
       }
     };
-    r.onend = () => { if (wantListen && !busy) setTimeout(startRec, 250); };
+    r.onend = () => { recActive = false; updMic(); if (wantListen && !busy) setTimeout(startRec, 300); };
     return r;
   }
   function startRec() {
-    if (!wantListen || busy || !rec) return;
+    if (!wantListen || busy || !rec || recActive || sleeping) return;
     try { rec.start(); } catch (e) { /* already started */ }
   }
-  function stopRec() { try { rec && rec.abort(); } catch (e) {} }
+  function stopRec() { try { rec && rec.abort(); } catch (e) {} recActive = false; updMic(); }
+  setInterval(() => { if (wantListen && !busy && !sleeping && !recActive) startRec(); }, 1500);   // watchdog: keeps the mic on
 
   function wakeRegex() {
     const words = S.wake.split(",").map(s => s.trim()).filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
@@ -571,6 +585,9 @@ self.onmessage = async (e) => {
   function onFinal(text) {
     if (busy || !text) return;
     heardEl.textContent = text;
+    if (/\b(?:i['’]?m|i am|we['’]?re|we are)\s+(?:back\s+)?home\b/i.test(text) && Date.now() - lastWelcome > 15000) {
+      lastWelcome = Date.now(); say("Welcome home."); return;
+    }
     let question = null;
     const m = text.match(wakeRegex());
     if (mode === "idle") {
@@ -582,35 +599,106 @@ self.onmessage = async (e) => {
       question = m ? ((m[1] || "").trim() || null) : text;
       if (!question) { enterActive(); return; }
     }
+    if (/^(go to sleep|sleep mode|sleep now|go idle|go to standby)\b/i.test(question)) { setSleep(true); return; }
     if (/^(thanks?|thank you|goodbye|bye|that'?s all|stop|never ?mind|cancel)\b/i.test(question) && question.split(/\s+/).length <= 4) {
       beep(520); clearTimeout(activeTimer); mode = "idle"; setState("idle", "Say “Hey Jarvis”"); return;
     }
     handle(question);
   }
 
-  async function greet(extra) {
+  async function say(line) {
     busy = true; clearTimeout(activeTimer); stopRec();
-    const line = partOfDay() + ", " + callMe() + ". " + (extra || "How can I help?");
     $("replyCard").classList.add("on"); replyEl.textContent = line;
     setState("speaking", "Speaking… (tap to stop)");
     await speak(line);
-    busy = false; enterActive(); startRec();
+    busy = false;
+    if (sleeping) return;
+    enterActive(); startRec();
   }
+  function greet() { return say(partOfDay() + (callMe() ? ", " + callMe() : "") + ", how may I help?"); }
+  let lastWelcome = 0;
 
   async function handle(question) {
     busy = true; clearTimeout(activeTimer); stopRec();
     replyEl.textContent = ""; $("replyCard").classList.remove("on");
     setState("thinking", "Thinking…");
     const answer = await ask(question);
+    if (sleeping) { busy = false; return; }
     $("replyCard").classList.add("on");
     replyEl.textContent = answer + (lastErrs.length && /having trouble/.test(answer) ? "\n\n[" + lastErrs.join(" | ") + "]" : "");
     setState("speaking", "Speaking… (tap to stop)");
     await speak(answer);
     busy = false;
+    if (sleeping) return;
     enterActive();
     startRec();
   }
 
+
+  // ---------- clap to wake (works while sleeping) ----------
+  let clapStream = null, clapCtx = null, clapAn = null, clapBuf = null, clapTimer = null, clapFloor = 0.01, lastPeak = 0, lastClap = 0;
+  const CLAP_THR = { low: 0.55, normal: 0.38, high: 0.24 };
+  async function startClap() {
+    if (clapTimer || !S.clapOn) return;
+    try { clapStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
+    catch (e) { $("ready").textContent = "CLAP: MIC BLOCKED"; return; }
+    if (!sleeping || !S.clapOn) { try { clapStream.getTracks().forEach(t => t.stop()); } catch (e) {} clapStream = null; return; }
+    clapCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (clapCtx.state === "suspended") { try { await clapCtx.resume(); } catch (e) {} }
+    const src = clapCtx.createMediaStreamSource(clapStream);
+    clapAn = clapCtx.createAnalyser(); clapAn.fftSize = 1024; src.connect(clapAn);
+    clapBuf = new Float32Array(clapAn.fftSize);
+    clapTimer = setInterval(clapTick, 20);
+    $("mic").className = "clap";
+  }
+  function stopClap() {
+    clearInterval(clapTimer); clapTimer = null;
+    try { clapStream && clapStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    try { clapCtx && clapCtx.close(); } catch (e) {}
+    clapStream = clapCtx = clapAn = null; lastClap = 0; updMic();
+  }
+  function clapTick() {
+    if (!clapAn) return;
+    clapAn.getFloatTimeDomainData(clapBuf);
+    let peak = 0, sum = 0;
+    for (let i = 0; i < clapBuf.length; i++) { const v = Math.abs(clapBuf[i]); if (v > peak) peak = v; sum += v * v; }
+    const rms = Math.sqrt(sum / clapBuf.length), now = Date.now();
+    const thr = Math.max(CLAP_THR[S.clapSens] || CLAP_THR.normal, clapFloor * 14);
+    if (peak > thr) {
+      if (now - lastPeak < 180) { lastPeak = now; return; }     // same clap still ringing
+      lastPeak = now;
+      const gap = now - lastClap;
+      if (lastClap && gap >= 180 && gap <= 1000) { lastClap = 0; onDoubleClap(); }
+      else lastClap = now;
+    } else {
+      clapFloor = clapFloor * 0.98 + rms * 0.02;
+      if (lastClap && now - lastClap > 1000) lastClap = 0;
+    }
+  }
+  function onDoubleClap() {
+    if (!sleeping) return;
+    beep(880, 0.1); setSleep(false); greet();
+  }
+  function setClap(on) {
+    S.clapOn = on; save(); $("clapBtn").textContent = "CLAP: " + (on ? "ON" : "OFF");
+    if (on && sleeping) startClap(); if (!on) stopClap();
+  }
+  function setSleep(on) {
+    sleeping = on;
+    document.body.classList.toggle("sleeping", on);
+    $("sleepBtn").textContent = on ? "WAKE" : "SLEEP";
+    if (on) {
+      wantListen = false; speakCancel = true; try { speechSynthesis.cancel(); curSrc && curSrc.stop(); } catch (e) {}
+      stopRec(); clearTimeout(activeTimer); mode = "idle"; busy = false;
+      setState("idle", S.clapOn ? "Sleeping. Clap twice or tap WAKE." : "Sleeping. Tap WAKE to resume."); $("cstate").textContent = "SLEEP"; $("csub").textContent = S.clapOn ? "CLAP TO WAKE" : "MIC OFF";
+      if (S.clapOn) startClap();
+    } else {
+      stopClap();
+      if (!rec) return;
+      wantListen = true; mode = "idle"; setState("idle", "Say “Hey Jarvis”"); startRec();
+    }
+  }
+  $("sleepBtn").addEventListener("click", () => { if (!rec) return; setSleep(!sleeping); });
   orb.addEventListener("click", () => { if (busy) { speakCancel = true; speechSynthesis.cancel(); try { curSrc && curSrc.stop(); } catch (e) {} } });
 
   // ---------- start / wake lock ----------
@@ -629,7 +717,7 @@ self.onmessage = async (e) => {
     rec = buildRec(); wantListen = true; mode = "idle";
     setState("idle", "Say “Hey Jarvis”");
     loadKokoro(); startRec(); renderGreeting();
-    if (!S.gemini && !S.groq && !S.or) openSettings(); else greet("Jarvis is online.");
+    if (!S.gemini && !S.groq && !S.or) openSettings(); else greet();
   });
 
   // ---------- settings UI ----------
@@ -642,7 +730,7 @@ self.onmessage = async (e) => {
   }
   function openSettings() {
     $("s_gemini").value = S.gemini; $("s_models").value = S.models; $("s_groq").value = S.groq; $("s_groqModel").value = S.groqModel;
-    $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_theme").value = S.theme || "cyan"; $("s_call").value = S.callMe; $("s_lang").value = S.lang;
+    $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_theme").value = S.theme || "cyan"; $("s_clapOn").checked = !!S.clapOn; $("s_clapSens").value = S.clapSens || "normal"; $("s_call").value = S.callMe; $("s_lang").value = S.lang;
     $("s_rate").value = S.rate; $("s_prompt").value = S.prompt; fillVoices();
     $("s_fOn").checked = !!S.fOn; $("s_fKey").value = S.fKey; $("s_fId").value = S.fId; $("s_fModel").value = S.fModel; $("s_kOn").checked = !!S.kOn; $("s_kVoice").value = S.kVoice; $("s_kDtype").value = S.kDtype; $("s_ttsOn").checked = !!S.ttsOn; $("s_ttsVoice").value = S.ttsVoice; $("s_ttsModel").value = S.ttsModel; $("s_ttsStyle").value = S.ttsStyle;
     $("settings").style.display = "block";
@@ -654,7 +742,7 @@ self.onmessage = async (e) => {
     S.gemini = $("s_gemini").value.trim(); S.models = $("s_models").value.trim() || DEFAULTS.models;
     S.groq = $("s_groq").value.trim(); S.groqModel = $("s_groqModel").value.trim();
     S.or = $("s_or").value.trim(); S.orModel = $("s_orModel").value.trim();
-    S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.callMe = $("s_call").value.trim() || "sir"; S.theme = $("s_theme").value; applyTheme(); S.lang = $("s_lang").value;
+    S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.callMe = $("s_call").value.trim(); S.theme = $("s_theme").value; applyTheme(); S.clapSens = $("s_clapSens").value; setClap($("s_clapOn").checked); S.lang = $("s_lang").value;
     S.voice = $("s_voice").value; S.rate = Number($("s_rate").value) || 1; S.prompt = $("s_prompt").value.trim() || DEFAULTS.prompt;
     S.ttsOn = $("s_ttsOn").checked; S.ttsVoice = $("s_ttsVoice").value.trim() || DEFAULTS.ttsVoice; S.ttsModel = $("s_ttsModel").value.trim() || DEFAULTS.ttsModel; S.ttsStyle = $("s_ttsStyle").value;
     Object.keys(cooldown).forEach(k => { if (k.indexOf("tts:") === 0) delete cooldown[k]; });
@@ -668,6 +756,8 @@ self.onmessage = async (e) => {
   });
 
   document.querySelectorAll(".chip").forEach(c => c.addEventListener("click", () => { S.theme = c.dataset.t; save(); applyTheme(); }));
+  $("clapBtn").textContent = "CLAP: " + (S.clapOn ? "ON" : "OFF");
+  $("clapBtn").addEventListener("click", () => setClap(!S.clapOn));
   applyTheme(); renderGreeting();
   setState("idle", "Ready");
 })();
