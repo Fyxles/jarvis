@@ -13,89 +13,59 @@
   body.t-ember { --c:#ff8a3d; --c2:#b85a1c; --cl:#ffc9a0; --alt:#ffd23d; --rgb:255,138,61; }
   body.t-ice { --c:#d6f3ff; --c2:#7fa7b8; --cl:#ffffff; --alt:#8fd0ff; --rgb:214,243,255; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg);
-    font-family:"Rajdhani","Segoe UI",Roboto,system-ui,sans-serif; overflow:hidden; }
-  .mono { font-family:"Share Tech Mono","Roboto Mono",ui-monospace,monospace; }
-  #app { position:relative; height:100%; display:flex; flex-direction:column; padding:12px 14px 10px; }
-  .bg { position:absolute; inset:0; z-index:0; pointer-events:none;
-    background:
-      radial-gradient(circle at 50% 40%, rgba(var(--rgb),.12), transparent 58%),
-      linear-gradient(rgba(var(--rgb),.05) 1px, transparent 1px) 0 0/30px 30px,
-      linear-gradient(90deg, rgba(var(--rgb),.05) 1px, transparent 1px) 0 0/30px 30px; }
-  .scan { position:absolute; left:0; right:0; height:120px; z-index:1; pointer-events:none;
-    background:linear-gradient(transparent, rgba(var(--rgb),.06), transparent); animation:scan 8s linear infinite; }
-  @keyframes scan { from{ top:-120px } to{ top:100% } }
-  .corner { position:absolute; width:30px; height:30px; z-index:2; border:2px solid var(--c); opacity:.75; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg); font-family:"Rajdhani","Segoe UI",Roboto,system-ui,sans-serif; overflow:hidden; }
+  #app { position:relative; height:100%; display:flex; flex-direction:column; padding:12px 16px; }
+  .bg { position:absolute; inset:0; pointer-events:none;
+    background:radial-gradient(circle at 50% 45%, rgba(var(--rgb),.10), transparent 60%),
+      linear-gradient(rgba(var(--rgb),.035) 1px, transparent 1px) 0 0/36px 36px,
+      linear-gradient(90deg, rgba(var(--rgb),.035) 1px, transparent 1px) 0 0/36px 36px; }
+  .corner { position:absolute; width:26px; height:26px; border:2px solid var(--c); opacity:.6; }
   .tl{ top:6px; left:6px; border-right:0; border-bottom:0 } .tr{ top:6px; right:6px; border-left:0; border-bottom:0 }
   .bl{ bottom:6px; left:6px; border-right:0; border-top:0 } .br{ bottom:6px; right:6px; border-left:0; border-top:0 }
-
-  header { position:relative; z-index:3; display:flex; justify-content:space-between; align-items:flex-start; padding:8px 10px 0; }
-  .title { font-size:15px; font-weight:700; letter-spacing:.28em; color:var(--cl); }
-  .title small { display:block; font-size:10px; letter-spacing:.2em; color:var(--dim); font-weight:400; margin-top:2px; }
-  .hr { text-align:right; }
-  #clock { font-size:22px; letter-spacing:.12em; color:var(--cl); font-variant-numeric:tabular-nums; text-shadow:0 0 10px rgba(var(--rgb),.6); }
-  #ready { font-size:10px; letter-spacing:.25em; color:var(--c); }
-  #gear { background:none; border:0; color:var(--dim); font-size:18px; opacity:.45; padding:0 0 0 10px; vertical-align:top; }
-
-  #wrap { position:relative; z-index:3; flex:1; min-height:0; display:flex; flex-direction:column; align-items:center; }
-  .greet { margin-top:10px; text-align:center; }
-  #greet { font-size:clamp(24px,7vw,36px); font-weight:500; letter-spacing:.03em; color:var(--cl); text-shadow:0 0 14px rgba(var(--rgb),.35); }
+  header { position:relative; display:flex; justify-content:space-between; align-items:center; padding:8px 8px 0; }
+  .title { font-size:14px; font-weight:700; letter-spacing:.32em; color:var(--cl); }
+  .hr { display:flex; align-items:center; gap:8px; }
+  #clock { font:20px "Share Tech Mono",monospace; letter-spacing:.1em; color:var(--cl); }
+  #ready { font:9px "Share Tech Mono",monospace; letter-spacing:.2em; color:var(--dim); max-width:150px; text-align:right; }
+  #gear { background:none; border:0; color:var(--dim); font-size:18px; opacity:.45; padding:0; }
+  #wrap { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+  #wrap { padding-top:14px; }
+  #greet { font-size:clamp(24px,7vw,34px); font-weight:500; color:var(--cl); }
   #greet em { color:var(--c); font-style:normal; }
   #greetSub { font-size:13px; color:var(--dim); margin-top:2px; letter-spacing:.06em; }
-  .chips { display:flex; gap:6px; margin:10px 0 0; width:100%; max-width:430px; }
-  .chip { flex:1; padding:8px 4px; font:600 10px "Share Tech Mono",monospace; letter-spacing:.18em; text-transform:uppercase; color:var(--dim);
-    background:rgba(var(--rgb),.05); border:0; clip-path:polygon(0 0,calc(100% - 8px) 0,100% 8px,100% 100%,0 100%); }
-  .chip i { display:inline-block; width:7px; height:7px; margin-right:6px; vertical-align:middle; }
-  .chip.on { background:var(--cl); color:#021218; }
-  .ringwrap { flex:1; min-height:0; width:100%; display:flex; align-items:center; justify-content:center; }
-  #orb { position:relative; height:100%; max-height:min(86vw,380px); aspect-ratio:1; cursor:pointer; --col:var(--c); }
-  #orb svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
-  #orb .ring { fill:none; stroke:var(--col); transition:stroke .4s; transform-box:view-box; transform-origin:50% 50%; }
-  .r1 { animation:rot 50s linear infinite; } .r2 { animation:rot 22s linear infinite reverse; }
-  .r3 { animation:rot 30s linear infinite; } .r4 { animation:rot 90s linear infinite; }
+  .ringwrap { flex:1; min-height:0; width:100%; display:flex; align-items:center; justify-content:center; padding:10px 0; }
+  #orb { position:relative; height:100%; max-height:min(80vw,340px); aspect-ratio:1; cursor:pointer; --col:var(--c); }
+  .layer { position:absolute; inset:0; will-change:transform; }
+  .layer svg { width:100%; height:100%; display:block; }
+  .layer circle { fill:none; stroke:var(--col); }
+  .la { animation:rot 70s linear infinite; } .lb { animation:rot 34s linear infinite reverse; }
   @keyframes rot { to { transform:rotate(360deg) } }
-  #orb .glow { position:absolute; left:50%; top:50%; width:46%; height:46%; transform:translate(-50%,-50%); border-radius:50%;
-    background:radial-gradient(circle, rgba(var(--rgb),.22), rgba(var(--rgb),.04) 70%, transparent);
-    border:2px solid color-mix(in srgb, var(--col) 70%, transparent); box-shadow:0 0 30px color-mix(in srgb, var(--col) 45%, transparent), inset 0 0 24px color-mix(in srgb, var(--col) 30%, transparent); }
+  #orb .glow { position:absolute; left:50%; top:50%; width:46%; height:46%; margin:-23% 0 0 -23%; border-radius:50%; will-change:transform,opacity;
+    background:radial-gradient(circle, rgba(var(--rgb),.22), rgba(var(--rgb),.04) 70%, transparent); border:2px solid var(--col); opacity:.7; }
   #orb .center { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); text-align:center; width:44%; }
-  #orb .center .k { font:10px "Share Tech Mono",monospace; letter-spacing:.3em; color:var(--dim); }
-  #orb .center .v { font-size:clamp(18px,5.6vw,30px); font-weight:600; letter-spacing:.12em; color:var(--cl); line-height:1.1; margin:2px 0; text-shadow:0 0 12px color-mix(in srgb, var(--col) 70%, transparent); }
+  #orb .center .k { font:9px "Share Tech Mono",monospace; letter-spacing:.3em; color:var(--dim); }
+  #orb .center .v { font-size:clamp(16px,5vw,26px); font-weight:600; letter-spacing:.12em; color:var(--cl); line-height:1.1; margin:2px 0; }
   #orb .center .s { font:9px "Share Tech Mono",monospace; letter-spacing:.2em; color:var(--c); }
   #orb.idle .glow { animation:breathe 5s ease-in-out infinite; }
-  #orb.listening { --col:var(--cl); } #orb.listening .glow { animation:pulse 1.3s ease-in-out infinite; }
-  #orb.thinking { --col:var(--alt); } #orb.thinking .glow { animation:pulse .7s ease-in-out infinite; }
-  #orb.thinking .r1 { animation-duration:6s; } #orb.thinking .r2 { animation-duration:3s; } #orb.thinking .r3 { animation-duration:4s; }
-  #orb.speaking .glow { animation:talk .55s ease-in-out infinite; } #orb.speaking .r3 { animation-duration:8s; }
-  @keyframes breathe { 0%,100%{ transform:translate(-50%,-50%) scale(.96) } 50%{ transform:translate(-50%,-50%) scale(1.03) } }
-  @keyframes pulse { 0%,100%{ transform:translate(-50%,-50%) scale(1) } 50%{ transform:translate(-50%,-50%) scale(1.1) } }
-  @keyframes talk { 0%,100%{ transform:translate(-50%,-50%) scale(1) } 50%{ transform:translate(-50%,-50%) scale(1.14) } }
-
-  .txt { width:100%; max-width:480px; text-align:center; }
-  #status { font:12px "Share Tech Mono",monospace; letter-spacing:.28em; text-transform:uppercase; color:var(--c); min-height:18px; }
-  .wave { display:flex; gap:5px; align-items:center; justify-content:center; height:18px; margin:4px 0; opacity:0; transition:opacity .3s; }
-  .wave i { width:4px; height:5px; background:var(--c); border-radius:2px; animation:bar .8s ease-in-out infinite; }
-  .wave i:nth-child(2){animation-delay:.1s}.wave i:nth-child(3){animation-delay:.2s}.wave i:nth-child(4){animation-delay:.3s}.wave i:nth-child(5){animation-delay:.15s}.wave i:nth-child(6){animation-delay:.25s}.wave i:nth-child(7){animation-delay:.05s}
-  @keyframes bar { 0%,100%{ height:4px } 50%{ height:18px } }
-  body.speaking .wave, body.listening .wave { opacity:1; }
+  #orb.listening { --col:var(--cl); } #orb.listening .glow { animation:pulse 1.4s ease-in-out infinite; }
+  #orb.thinking { --col:var(--alt); } #orb.thinking .glow { animation:pulse .8s ease-in-out infinite; }
+  #orb.thinking .la { animation-duration:8s; } #orb.thinking .lb { animation-duration:4s; }
+  #orb.speaking .glow { animation:pulse .6s ease-in-out infinite; }
+  @keyframes breathe { 0%,100%{ transform:scale(.96); opacity:.55 } 50%{ transform:scale(1.02); opacity:.85 } }
+  @keyframes pulse { 0%,100%{ transform:scale(1); opacity:.8 } 50%{ transform:scale(1.1); opacity:1 } }
+  .txt { width:100%; max-width:480px; }
+  #status { font:12px "Share Tech Mono",monospace; letter-spacing:.26em; text-transform:uppercase; color:var(--c); min-height:18px; }
+  .wave { display:flex; gap:5px; align-items:center; justify-content:center; height:16px; margin:4px 0; opacity:0; }
+  .wave i { width:4px; height:16px; background:var(--c); border-radius:2px; transform:scaleY(.25); animation:bar .8s ease-in-out infinite; animation-play-state:paused; }
+  .wave i:nth-child(2){animation-delay:.1s}.wave i:nth-child(3){animation-delay:.2s}.wave i:nth-child(4){animation-delay:.3s}.wave i:nth-child(5){animation-delay:.15s}
+  @keyframes bar { 0%,100%{ transform:scaleY(.25) } 50%{ transform:scaleY(1) } }
+  body.speaking .wave, body.listening .wave { opacity:1; } body.speaking .wave i, body.listening .wave i { animation-play-state:running; }
   #heard { font-size:14px; color:var(--dim); min-height:18px; font-style:italic; }
-  .card { display:none; margin-top:6px; text-align:left; border:1px solid rgba(var(--rgb),.35); background:rgba(var(--rgb),.05);
-    clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,12px 100%,0 calc(100% - 12px)); }
-  .card.on { display:block; }
-  .card .h { display:flex; justify-content:space-between; padding:7px 12px; border-bottom:1px solid rgba(var(--rgb),.2); font:10px "Share Tech Mono",monospace; letter-spacing:.22em; color:var(--cl); }
-  .card .h b { color:var(--alt); font-weight:400; border:1px solid var(--alt); padding:0 6px; }
-  #reply { padding:10px 12px; font-size:18px; line-height:1.35; max-height:22vh; overflow:auto; white-space:pre-wrap; }
-  footer { position:relative; z-index:3; display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:6px 4px 2px; }
-  .panel { border:1px solid rgba(var(--rgb),.3); background:rgba(var(--rgb),.05); padding:6px 9px;
-    clip-path:polygon(0 0,calc(100% - 9px) 0,100% 9px,100% 100%,9px 100%,0 calc(100% - 9px)); }
-  .panel small { display:block; font:9px "Share Tech Mono",monospace; letter-spacing:.25em; color:var(--dim); text-transform:uppercase; }
-  .panel span { display:block; font-size:14px; font-weight:600; color:var(--c); margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-
-  @media (orientation:landscape) and (min-aspect-ratio:13/10) {
-    #wrap { display:grid; grid-template-columns:1fr 1fr; grid-template-areas:"ring greet" "ring chips" "ring txt"; grid-template-rows:auto auto 1fr; column-gap:16px; align-items:start; }
-    .ringwrap { grid-area:ring; align-self:stretch; } .greet { grid-area:greet; text-align:left; } .chips { grid-area:chips; }
-    .txt { grid-area:txt; align-self:start; margin-top:10px; } #reply { max-height:30vh; font-size:16px; }
-    #orb { max-height:min(86vh,420px); }
-  }
+  .card { display:none; margin-top:6px; text-align:left; border-left:2px solid var(--c2); background:rgba(var(--rgb),.06); }
+  .card.on { display:block; } .card .h { display:none; }
+  #reply { padding:8px 12px; font-size:18px; line-height:1.35; max-height:22vh; overflow:auto; white-space:pre-wrap; }
+  .hidden { display:none; }
+  @media (orientation:landscape) and (max-height:520px) { #orb { max-height:min(62vh,260px); } #reply { max-height:26vh; font-size:16px; } }
   #start { position:absolute; inset:0; background:rgba(2,6,12,.95); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; z-index:20; }
   #start .t { font-size:36px; font-weight:300; letter-spacing:.5em; color:var(--c); text-shadow:0 0 18px rgba(61,224,255,.7); padding-left:.5em; }
   button.big { font-size:18px; padding:14px 40px; border:1px solid var(--c); background:rgba(61,224,255,.12); color:var(--c); letter-spacing:.3em; text-transform:uppercase; }
@@ -112,47 +82,30 @@
 <body>
 <script>window.onerror=function(m,u,l,c){var e=document.getElementById("status");if(e){e.style.color="#ff8a8a";e.textContent="Error: "+m+" (line "+l+")";}};</script>
 <div id="app">
-  <div class="bg"></div><div class="scan"></div>
+  <div class="bg"></div>
   <div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
   <header>
-    <div class="title">JARVIS<small class="mono">HOME ASSISTANT ONLINE</small></div>
-    <div class="hr"><span id="clock" class="mono">--:--</span><button id="gear" aria-label="Settings">⚙</button><div id="ready" class="mono">VOICE READY</div></div>
+    <div class="title">JARVIS</div>
+    <div class="hr"><div id="ready">VOICE READY</div><span id="clock">--:--</span><button id="gear" aria-label="Settings">⚙</button></div>
   </header>
   <div id="wrap">
-    <div class="greet"><div id="greet">Hello.</div><div id="greetSub"></div></div>
-    <div class="chips" id="chips">
-      <button class="chip" data-t="cyan"><i style="background:#3de0ff"></i>Cyan</button>
-      <button class="chip" data-t="blue"><i style="background:#4d8dff"></i>Blue</button>
-      <button class="chip" data-t="ember"><i style="background:#ff8a3d"></i>Ember</button>
-      <button class="chip" data-t="ice"><i style="background:#d6f3ff"></i>Ice</button>
-    </div>
+    <div><div id="greet">Hello.</div><div id="greetSub"></div></div>
     <div class="ringwrap">
       <div id="orb" class="idle">
-        <svg viewBox="0 0 460 460" aria-hidden="true">
-          <defs><path id="tp" d="M230,230 m-212,0 a212,212 0 1,1 424,0 a212,212 0 1,1 -424,0"/></defs>
-          <g class="ring r4"><text font-family="Share Tech Mono, monospace" font-size="8" letter-spacing="3.2" fill="currentColor" style="fill:var(--col);opacity:.7"><textPath href="#tp">JARVIS // HOME // ONLINE // VOICE CORE // STANDBY // JARVIS // HOME // ONLINE // VOICE CORE // STANDBY // JARVIS // HOME // ONLINE // VOICE CORE //</textPath></text></g>
-          <circle class="ring r1" cx="230" cy="230" r="184" stroke-width="26" stroke-dasharray="228 39.04" stroke-dashoffset="-154" opacity=".85"/>
-          <circle class="ring" cx="230" cy="230" r="164" stroke-width="1" opacity=".5"/>
-          <circle class="ring r2" cx="230" cy="230" r="150" stroke-width="3" stroke-dasharray="16 9"/>
-          <circle class="ring r3" cx="230" cy="230" r="132" stroke-width="7" stroke-dasharray="44 12" opacity=".55"/>
-          <circle class="ring" cx="230" cy="230" r="116" stroke-width="1" opacity=".6"/>
-        </svg>
+        <div class="layer la"><svg viewBox="0 0 460 460"><circle cx="230" cy="230" r="196" stroke-width="26" stroke-dasharray="228 39.04" stroke-dashoffset="-154" opacity=".85"/><circle cx="230" cy="230" r="170" stroke-width="1" opacity=".5"/></svg></div>
+        <div class="layer lb"><svg viewBox="0 0 460 460"><circle cx="230" cy="230" r="150" stroke-width="3" stroke-dasharray="16 9"/><circle cx="230" cy="230" r="130" stroke-width="7" stroke-dasharray="44 12" opacity=".5"/></svg></div>
         <div class="glow"></div>
         <div class="center"><div class="k">STATUS</div><div class="v" id="cstate">READY</div><div class="s" id="csub">STANDBY</div></div>
       </div>
     </div>
     <div class="txt">
       <div id="status">Starting…</div>
-      <div class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="wave"><i></i><i></i><i></i><i></i><i></i></div>
       <div id="heard"></div>
       <div class="card" id="replyCard"><div class="h"><span>LAST RESPONSE</span><b id="turnsBadge">0 TURNS</b></div><div id="reply"></div></div>
     </div>
   </div>
-  <footer>
-    <div class="panel"><small>Mode</small><span id="p_mode">Standby</span></div>
-    <div class="panel"><small>Model</small><span id="p_model">—</span></div>
-    <div class="panel"><small>Memory</small><span id="p_mem">0 turns</span></div>
-  </footer>
+  <div class="hidden"><span id="p_mode"></span><span id="p_model"></span><span id="p_mem"></span></div>
 </div>
 
 <div id="start">
@@ -179,6 +132,8 @@
   <input id="s_call" type="text">
   <label>Wake words (comma separated)</label>
   <input id="s_wake" type="text">
+  <label>Colour theme</label>
+  <select id="s_theme"><option value="cyan">Cyan</option><option value="blue">Blue</option><option value="ember">Ember</option><option value="ice">Ice</option></select>
   <label>Speech recognition language</label>
   <select id="s_lang">
     <option value="en-US">English (US)</option>
@@ -260,14 +215,16 @@
   const orb = $("orb"), statusEl = $("status"), heardEl = $("heard"), replyEl = $("reply");
   const LBL = { idle:"Standby", listening:"Listening", thinking:"Processing", speaking:"Responding" };
   const setState = (cls, text) => { orb.className = cls; ["idle","listening","thinking","speaking"].forEach(c => document.body.classList.toggle(c, c === cls)); $("cstate").textContent = (LBL[cls] || cls).toUpperCase(); $("csub").textContent = cls === "idle" ? "SAY HEY JARVIS" : cls.toUpperCase(); statusEl.textContent = text || ""; $("p_mode").textContent = LBL[cls] || cls; };
-  const tick = () => { const d = new Date(); $("clock").textContent = d.toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}); };
+  let lastClock = ""; const tick = () => { const t = new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}); if (t !== lastClock) { lastClock = t; $("clock").textContent = t; } };
   function partOfDay() { const h = new Date().getHours(); return h >= 5 && h < 12 ? "Good morning" : h >= 12 && h < 18 ? "Good afternoon" : "Good evening"; }
   function callMe() { return (S.callMe || "sir").trim(); }
+  let lastGreet = "";
   function renderGreeting() {
-    $("greet").innerHTML = partOfDay() + ", <em>" + callMe().replace(/[<>&]/g, "") + "</em>.";
-    $("greetSub").textContent = wantListen ? "Say “Hey Jarvis” and ask me anything." : "Tap start to wake me up.";
+    const h = partOfDay() + ", <em>" + callMe().replace(/[<>&]/g, "") + "</em>.", sub = wantListen ? "Say “Hey Jarvis” and ask me anything." : "Tap start to wake me up.";
+    if (h + sub === lastGreet) return; lastGreet = h + sub;
+    $("greet").innerHTML = h; $("greetSub").textContent = sub;
   }
-  tick(); setInterval(() => { tick(); renderGreeting(); }, 1000);
+  tick(); setInterval(() => { tick(); renderGreeting(); }, 5000);
 
   // ---------- state ----------
   let mode = "idle";          // idle (waiting for wake word) | active (in conversation)
@@ -372,23 +329,45 @@
   }
 
   // ---- Kokoro on-device voice (free, unlimited, runs in the page) ----
-  let kokoro = null, kState = "idle";
-  async function loadKokoro() {
-    if (!S.kOn || kokoro || kState === "loading") return;
-    kState = "loading";
-    try {
-      $("ready").textContent = "LOADING VOICE…";
+  const KWORKER = `
+let tts = null;
+self.onmessage = async (e) => {
+  const m = e.data;
+  try {
+    if (m.type === "load") {
       const mod = await import("https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js");
-      kokoro = await mod.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
-        dtype: S.kDtype || "q8", device: "wasm",
-        progress_callback: p => { if (p && p.status === "progress" && typeof p.progress === "number") $("ready").textContent = "LOADING VOICE " + Math.round(p.progress) + "%"; }
+      tts = await mod.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
+        dtype: m.dtype, device: "wasm",
+        progress_callback: p => self.postMessage({ type: "progress", p: (p && p.status === "progress") ? p.progress : null })
       });
-      kState = "ready"; $("ready").textContent = "VOICE: KOKORO READY";
-    } catch (e) {
-      console.warn("kokoro load failed", e); kState = "failed";
-      $("ready").textContent = "KOKORO FAILED: " + String((e && e.message) || e).slice(0, 40);
+      self.postMessage({ type: "ready" });
+    } else if (m.type === "gen") {
+      const a = await tts.generate(m.text, { voice: m.voice, speed: m.speed });
+      const f = a.audio;
+      self.postMessage({ type: "audio", id: m.id, f, rate: a.sampling_rate || 24000 }, [f.buffer]);
     }
+  } catch (err) { self.postMessage({ type: "error", id: m.id, msg: String((err && err.message) || err) }); }
+};`;
+  let kw = null, kState = "idle", kid = 0; const kPending = new Map();
+  function loadKokoro() {
+    if (!S.kOn || kState === "loading" || kState === "ready") return;
+    kState = "loading"; $("ready").textContent = "LOADING VOICE…";
+    try { kw = new Worker(URL.createObjectURL(new Blob([KWORKER], { type: "text/javascript" })), { type: "module" }); }
+    catch (e) { kState = "failed"; $("ready").textContent = "KOKORO UNSUPPORTED"; return; }
+    kw.onmessage = e => {
+      const m = e.data;
+      if (m.type === "progress") { if (typeof m.p === "number") $("ready").textContent = "LOADING VOICE " + Math.round(m.p) + "%"; }
+      else if (m.type === "ready") { kState = "ready"; $("ready").textContent = "VOICE: KOKORO READY"; }
+      else if (m.type === "audio") { const p = kPending.get(m.id); if (p) { kPending.delete(m.id); p.res({ f: m.f, rate: m.rate }); } }
+      else if (m.type === "error") {
+        if (m.id != null) { const p = kPending.get(m.id); if (p) { kPending.delete(m.id); p.rej(new Error(m.msg)); } }
+        else { kState = "failed"; $("ready").textContent = "KOKORO FAILED: " + String(m.msg).slice(0, 40); }
+      }
+    };
+    kw.onerror = () => { kState = "failed"; $("ready").textContent = "KOKORO FAILED"; };
+    kw.postMessage({ type: "load", dtype: S.kDtype || "q8" });
   }
+  const kGen = text => new Promise((res, rej) => { const id = ++kid; kPending.set(id, { res, rej }); kw.postMessage({ type: "gen", id, text, voice: S.kVoice || "bm_george", speed: Number(S.rate) || 1 }); });
   function playF32(f, rate) {
     actx = actx || new (window.AudioContext || window.webkitAudioContext)();
     const n = f.length, fade = Math.min(n, Math.floor(rate * 0.02)), tail = Math.floor(rate * 0.12);
@@ -403,18 +382,17 @@
   async function speakKokoro(text) {
     if (actx && actx.state === "suspended") await actx.resume();
     const pieces = chunk(text);
-    const gen = t => kokoro.generate(t, { voice: S.kVoice || "bm_george", speed: Number(S.rate) || 1 });
-    let next = pieces.length ? gen(pieces[0]) : null;
+    let next = pieces.length ? kGen(pieces[0]) : null;
     for (let i = 0; i < pieces.length; i++) {
       const a = await next;
       if (speakCancel) return;
-      next = i + 1 < pieces.length ? gen(pieces[i + 1]) : null;   // prepare the next sentence while this one plays
-      await playF32(a.audio, a.sampling_rate || 24000);
+      next = i + 1 < pieces.length ? kGen(pieces[i + 1]) : null;   // prepare the next sentence in the background
+      if (next) next.catch(() => {});
+      await playF32(a.f, a.rate);
       if (speakCancel) return;
     }
     $("ready").textContent = "VOICE: KOKORO " + (S.kVoice || "");
   }
-
   // ---- Fish Audio voice (needs your own API key) ----
   async function fishFetch(text) {
     const headers = { "Content-Type": "application/json", "Authorization": "Bearer " + S.fKey };
@@ -449,7 +427,7 @@
       try { await speakFish(cleanForSpeech(text)); return; }
       catch (e) { console.warn("fish failed", e); if (speakCancel) return; cooldown.fish = Date.now() + ((e.status === 402 || e.status === 429 || e.status === 401) ? 300000 : 30000); $("ready").textContent = "FISH FAILED (" + (e.status || String(e.message || e).slice(0, 24)) + ")"; }
     }
-    if (S.kOn && kokoro) {
+    if (S.kOn && kState === "ready") {
       try { await speakKokoro(cleanForSpeech(text)); return; }
       catch (e) { console.warn("kokoro speak failed", e); if (speakCancel) return; $("ready").textContent = "KOKORO ERROR: " + String((e && e.message) || e).slice(0, 30); }
     }
@@ -663,7 +641,7 @@
   }
   function openSettings() {
     $("s_gemini").value = S.gemini; $("s_models").value = S.models; $("s_groq").value = S.groq; $("s_groqModel").value = S.groqModel;
-    $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_call").value = S.callMe; $("s_lang").value = S.lang;
+    $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_theme").value = S.theme || "cyan"; $("s_call").value = S.callMe; $("s_lang").value = S.lang;
     $("s_rate").value = S.rate; $("s_prompt").value = S.prompt; fillVoices();
     $("s_fOn").checked = !!S.fOn; $("s_fKey").value = S.fKey; $("s_fId").value = S.fId; $("s_fModel").value = S.fModel; $("s_kOn").checked = !!S.kOn; $("s_kVoice").value = S.kVoice; $("s_kDtype").value = S.kDtype; $("s_ttsOn").checked = !!S.ttsOn; $("s_ttsVoice").value = S.ttsVoice; $("s_ttsModel").value = S.ttsModel; $("s_ttsStyle").value = S.ttsStyle;
     $("settings").style.display = "block";
@@ -675,7 +653,7 @@
     S.gemini = $("s_gemini").value.trim(); S.models = $("s_models").value.trim() || DEFAULTS.models;
     S.groq = $("s_groq").value.trim(); S.groqModel = $("s_groqModel").value.trim();
     S.or = $("s_or").value.trim(); S.orModel = $("s_orModel").value.trim();
-    S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.callMe = $("s_call").value.trim() || "sir"; S.lang = $("s_lang").value;
+    S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.callMe = $("s_call").value.trim() || "sir"; S.theme = $("s_theme").value; applyTheme(); S.lang = $("s_lang").value;
     S.voice = $("s_voice").value; S.rate = Number($("s_rate").value) || 1; S.prompt = $("s_prompt").value.trim() || DEFAULTS.prompt;
     S.ttsOn = $("s_ttsOn").checked; S.ttsVoice = $("s_ttsVoice").value.trim() || DEFAULTS.ttsVoice; S.ttsModel = $("s_ttsModel").value.trim() || DEFAULTS.ttsModel; S.ttsStyle = $("s_ttsStyle").value;
     Object.keys(cooldown).forEach(k => { if (k.indexOf("tts:") === 0) delete cooldown[k]; });
