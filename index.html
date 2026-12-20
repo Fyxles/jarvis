@@ -150,6 +150,8 @@
   <select id="s_clapSens"><option value="low">Low (loud claps only)</option><option value="normal">Normal</option><option value="high">High (picks up soft claps)</option></select>
   <label>YouTube Data API key (for "play …" commands)</label>
   <input id="s_ytKey" type="password" autocomplete="off">
+  <label>Seconds of silence before Jarvis answers (default 3)</label>
+  <input id="s_wait" type="number" min="1" max="8" step="0.5">
   <label>Colour theme</label>
   <select id="s_theme"><option value="cyan">Cyan</option><option value="blue">Blue</option><option value="ember">Ember</option><option value="ice">Ice</option></select>
   <label>Speech recognition language</label>
@@ -210,7 +212,7 @@
     groqModel: "llama-3.3-70b-versatile",
     orModel: "openrouter/free",
     wake: "jarvis, jervis",
-    lang: "en-US", voice: "", rate: 1.0, callMe: "", cmv: 1, ytKey: "", clapOn: false, clapSens: "normal", theme: "cyan",
+    lang: "en-US", voice: "", rate: 1.0, callMe: "", cmv: 1, ytKey: "", waitSec: 3, clapOn: false, clapSens: "normal", theme: "cyan",
     fOn: true, fKey: "", fId: "612b878b113047d9a770c069c8b4fdfe", fModel: "s2.1-pro-free",
     kOn: true, kVoice: "bm_george", kDtype: "q8",
     ttsOn: true, ttsModel: "gemini-3.8-flash-lite-tts, gemini-3.8-flash-tts", ttsVoice: "Charon",
@@ -550,20 +552,35 @@ self.onmessage = async (e) => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   let rec = null, recActive = false, audioOn = false, startedAt = 0, sleeping = false;
   const updMic = () => { const m = $("mic"); if (m) m.className = audioOn ? "on" : ""; };
+  // Wait until nothing new has been heard for N seconds, then process everything said as one request.
+  let pending = "", carry = "", submitTimer = null;
+  const waitMs = () => Math.max(1, Number(S.waitSec) || 3) * 1000;
+  function armSubmit() { clearTimeout(submitTimer); submitTimer = setTimeout(submitPending, waitMs()); }
+  function clearPending() { clearTimeout(submitTimer); pending = ""; carry = ""; if (rec) { rec._consumed = rec._len || 0; rec._fin = ""; } }
+  function submitPending() {
+    const text = pending.trim();
+    pending = ""; carry = ""; clearTimeout(submitTimer);
+    if (rec) { rec._consumed = rec._len || 0; rec._fin = ""; }
+    if (text) onFinal(text);
+  }
   function buildRec() {
     if (!SR) return null;
     const r = new SR();
     r.continuous = true; r.interimResults = true; r.lang = S.lang; r.maxAlternatives = 1;
+    r._consumed = 0; r._len = 0;
     r.onresult = e => {
       if (r !== rec) return;
-      let interim = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const res = e.results[i], txt = res[0].transcript;
-        if (res.isFinal) onFinal(txt.trim()); else interim += txt;
+      r._len = e.results.length;
+      let fin = "", interim = "";
+      for (let i = r._consumed; i < e.results.length; i++) {
+        const txt = e.results[i][0].transcript;
+        if (e.results[i].isFinal) fin += " " + txt; else interim += " " + txt;
       }
-      if (interim) heardEl.textContent = interim;
+      r._fin = fin;
+      pending = (carry + " " + fin + " " + interim).replace(/\s+/g, " ").trim();
+      if (pending) { heardEl.textContent = pending; armSubmit(); }
     };
-    r.onstart = () => { if (r === rec) recActive = true; };
+    r.onstart = () => { if (r === rec) { recActive = true; if (pending) armSubmit(); } };
     r.onaudiostart = () => {   // the microphone is really capturing now
       if (r !== rec) return;
       audioOn = true; updMic();
@@ -580,7 +597,8 @@ self.onmessage = async (e) => {
     r.onend = () => {
       if (r !== rec) return;
       recActive = false; audioOn = false; updMic();
-      if (wantListen && !busy && !sleeping) setTimeout(startRec, 300);
+      if (pending) { carry = (carry + " " + (r._fin || "")).trim(); r._consumed = r._len; }
+      if (wantListen && !busy && !sleeping) setTimeout(startRec, 100);
     };
     return r;
   }
@@ -589,17 +607,24 @@ self.onmessage = async (e) => {
     startedAt = Date.now();
     try { rec.start(); } catch (e) { /* already started */ }
   }
-  function stopRec() { try { rec && rec.abort(); } catch (e) {} recActive = false; audioOn = false; updMic(); }
-  function rebuildRec() { try { rec && rec.abort(); } catch (e) {} recActive = false; audioOn = false; rec = buildRec(); updMic(); }
+  function stopRec() { clearTimeout(submitTimer); try { rec && rec.abort(); } catch (e) {} recActive = false; audioOn = false; updMic(); }
+  function rebuildRec() { if (pending) carry = pending; try { rec && rec.abort(); } catch (e) {} recActive = false; audioOn = false; rec = buildRec(); updMic(); }
   // a brand-new recogniser a moment after speaking: avoids Android's stale-mic state after audio playback
   function freshMic(delay) {
-    setTimeout(() => { if (!wantListen || busy || sleeping) return; rebuildRec(); startRec(); }, delay || 600);
+    setTimeout(() => { if (!wantListen || busy || sleeping) return; rebuildRec(); startRec(); }, delay || 150);
   }
   setInterval(() => {   // watchdog: if the mic is not really capturing, rebuild and restart
-    if (wantListen && !busy && !sleeping && !audioOn && Date.now() - startedAt > 3000) { rebuildRec(); startRec(); }
-  }, 1000);
+    if (wantListen && !busy && !sleeping && !audioOn && Date.now() - startedAt > 1800) { rebuildRec(); startRec(); }
+  }, 500);
   $("mic").addEventListener("click", () => { if (wantListen && !sleeping) { rebuildRec(); startRec(); $("ready").textContent = "MIC RESTARTED"; } });
 
+  const SLEEP_CMD = /^(?:(?:hey\s+)?jarvis[, ]*)?(?:please\s+)?(?:go\s+(?:to\s+)?sleep|sleep(?:\s+mode|\s+now)?|go\s+idle|idle\s+mode|stand\s?by(?:\s+mode)?|go\s+to\s+standby|good\s?night|shut\s?down)(?:\s+(?:now|please|jarvis))?$/i;
+  async function goSleep() {
+    busy = true; clearTimeout(activeTimer); stopRec(); clearPending();
+    setState("speaking", "Going to sleep…");
+    await speak("Going to sleep.");
+    busy = false; setSleep(true);
+  }
   function wakeRegex() {
     const words = S.wake.split(",").map(s => s.trim()).filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     return new RegExp("\\b(?:hey|hi|ok|okay|yo)?\\s*(?:" + words.join("|") + ")\\b[,.!?]*\\s*(.*)$", "i");
@@ -630,7 +655,7 @@ self.onmessage = async (e) => {
       if (!question) { enterActive(); return; }
     }
     if (ytPlayer && MUSIC_CTRL.test(question)) { handle(question); return; }
-    if (/^(go to sleep|sleep mode|sleep now|go idle|go to standby)\b/i.test(question)) { setSleep(true); return; }
+    if (SLEEP_CMD.test(question.trim().replace(/[.!?,]+$/, ""))) { goSleep(); return; }
     if (/^(thanks?|thank you|goodbye|bye|that'?s all|stop|never ?mind|cancel)\b/i.test(question) && question.split(/\s+/).length <= 4) {
       beep(520); clearTimeout(activeTimer); mode = "idle"; setState("idle", "Say “Hey Jarvis”"); return;
     }
@@ -644,7 +669,7 @@ self.onmessage = async (e) => {
     await speak(line);
     busy = false;
     if (sleeping) return;
-    enterActive(); freshMic(600);
+    enterActive(); freshMic(150);
   }
   function greet() { return say(partOfDay() + (callMe() ? ", " + callMe() : "") + ", how may I help?"); }
   let lastWelcome = 0;
@@ -664,7 +689,7 @@ self.onmessage = async (e) => {
     busy = false;
     if (sleeping) return;
     enterActive();
-    freshMic(600);
+    freshMic(150);
   }
 
 
@@ -843,7 +868,7 @@ self.onmessage = async (e) => {
   }
   function openSettings() {
     $("s_gemini").value = S.gemini; $("s_models").value = S.models; $("s_groq").value = S.groq; $("s_groqModel").value = S.groqModel;
-    $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_theme").value = S.theme || "cyan"; $("s_ytKey").value = S.ytKey; $("s_clapOn").checked = !!S.clapOn; $("s_clapSens").value = S.clapSens || "normal"; $("s_call").value = S.callMe; $("s_lang").value = S.lang;
+    $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_theme").value = S.theme || "cyan"; $("s_ytKey").value = S.ytKey; $("s_wait").value = S.waitSec; $("s_clapOn").checked = !!S.clapOn; $("s_clapSens").value = S.clapSens || "normal"; $("s_call").value = S.callMe; $("s_lang").value = S.lang;
     $("s_rate").value = S.rate; $("s_prompt").value = S.prompt; fillVoices();
     $("s_fOn").checked = !!S.fOn; $("s_fKey").value = S.fKey; $("s_fId").value = S.fId; $("s_fModel").value = S.fModel; $("s_kOn").checked = !!S.kOn; $("s_kVoice").value = S.kVoice; $("s_kDtype").value = S.kDtype; $("s_ttsOn").checked = !!S.ttsOn; $("s_ttsVoice").value = S.ttsVoice; $("s_ttsModel").value = S.ttsModel; $("s_ttsStyle").value = S.ttsStyle;
     $("settings").style.display = "block";
@@ -855,7 +880,7 @@ self.onmessage = async (e) => {
     S.gemini = $("s_gemini").value.trim(); S.models = $("s_models").value.trim() || DEFAULTS.models;
     S.groq = $("s_groq").value.trim(); S.groqModel = $("s_groqModel").value.trim();
     S.or = $("s_or").value.trim(); S.orModel = $("s_orModel").value.trim();
-    S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.callMe = $("s_call").value.trim(); S.theme = $("s_theme").value; applyTheme(); S.ytKey = $("s_ytKey").value.trim(); S.clapSens = $("s_clapSens").value; setClap($("s_clapOn").checked); S.lang = $("s_lang").value;
+    S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.callMe = $("s_call").value.trim(); S.theme = $("s_theme").value; applyTheme(); S.ytKey = $("s_ytKey").value.trim(); S.waitSec = Number($("s_wait").value) || 3; S.clapSens = $("s_clapSens").value; setClap($("s_clapOn").checked); S.lang = $("s_lang").value;
     S.voice = $("s_voice").value; S.rate = Number($("s_rate").value) || 1; S.prompt = $("s_prompt").value.trim() || DEFAULTS.prompt;
     S.ttsOn = $("s_ttsOn").checked; S.ttsVoice = $("s_ttsVoice").value.trim() || DEFAULTS.ttsVoice; S.ttsModel = $("s_ttsModel").value.trim() || DEFAULTS.ttsModel; S.ttsStyle = $("s_ttsStyle").value;
     Object.keys(cooldown).forEach(k => { if (k.indexOf("tts:") === 0) delete cooldown[k]; });
