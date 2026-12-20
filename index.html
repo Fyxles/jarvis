@@ -709,7 +709,11 @@ self.onmessage = async (e) => {
   async function ytSearch(q) {
     const url = "https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=8&q=" + encodeURIComponent(q) + "&key=" + encodeURIComponent(S.ytKey);
     const r = await timedFetch(url, {}, 15000);
-    if (!r.ok) throw Object.assign(new Error("yt " + r.status), { status: r.status });
+    if (!r.ok) {
+      let why = "";
+      try { const ej = await r.json(); const e0 = ej.error || {}; why = ((e0.errors || [])[0] || {}).reason || (e0.details && e0.details[0] && e0.details[0].reason) || e0.status || ""; if (e0.message) console.warn("YouTube:", e0.message); } catch (x) {}
+      throw Object.assign(new Error("yt " + r.status), { status: r.status, why });
+    }
     const j = await r.json();
     return (j.items || []).map(it => ({ id: it.id.videoId, title: decodeHtml(it.snippet.title) }));
   }
@@ -734,7 +738,13 @@ self.onmessage = async (e) => {
       ytQueue = items; ytIdx = 0;
       return { say: "Playing " + items[0].title.replace(/\(.*?\)|\[.*?\]/g, "").slice(0, 70).trim() + ".", after: () => playYt(0) };
     } catch (e) {
-      return { say: e.status === 403 ? "YouTube says the search quota is used up or the key is blocked." : "I couldn't reach YouTube." };
+      $("ready").textContent = "YT " + (e.status || "ERR") + (e.why ? ": " + e.why : "");
+      const w = e.why || "";
+      if (/quota/i.test(w)) return { say: "The YouTube search quota is used up for today." };
+      if (/accessNotConfigured|SERVICE_DISABLED/i.test(w)) return { say: "The YouTube Data API isn't switched on for that key's project." };
+      if (/referer|REFERRER/i.test(w)) return { say: "The key is blocked for this website address." };
+      if (/keyInvalid|API_KEY_INVALID|badRequest/i.test(w) || e.status === 400) return { say: "YouTube says that key isn't valid." };
+      return { say: e.status === 403 ? "YouTube refused the key. The reason is shown at the top." : "I couldn't reach YouTube." };
     }
   }
 
