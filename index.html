@@ -548,13 +548,14 @@ self.onmessage = async (e) => {
 
   // ---------- speech recognition ----------
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let rec = null, recActive = false, sleeping = false;
-  const updMic = () => { const m = $("mic"); if (m) m.className = recActive ? "on" : ""; };
+  let rec = null, recActive = false, audioOn = false, startedAt = 0, sleeping = false;
+  const updMic = () => { const m = $("mic"); if (m) m.className = audioOn ? "on" : ""; };
   function buildRec() {
     if (!SR) return null;
     const r = new SR();
     r.continuous = true; r.interimResults = true; r.lang = S.lang; r.maxAlternatives = 1;
     r.onresult = e => {
+      if (r !== rec) return;
       let interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i], txt = res[0].transcript;
@@ -562,29 +563,41 @@ self.onmessage = async (e) => {
       }
       if (interim) heardEl.textContent = interim;
     };
-    r.onstart = () => { recActive = true; updMic(); if (mode === "active" && /mic/i.test(statusEl.textContent)) statusEl.textContent = "Listening…"; if (/MIC (ERROR|RESTART)/.test($("ready").textContent)) $("ready").textContent = "VOICE READY"; };
+    r.onstart = () => { if (r === rec) recActive = true; };
+    r.onaudiostart = () => {   // the microphone is really capturing now
+      if (r !== rec) return;
+      audioOn = true; updMic();
+      if (mode === "active" && /mic/i.test(statusEl.textContent)) statusEl.textContent = "Listening…";
+      if (/MIC (ERROR|RESTART)/.test($("ready").textContent)) $("ready").textContent = "VOICE READY";
+    };
     r.onerror = e => {
+      if (r !== rec) return;
       if (e.error !== "no-speech" && e.error !== "aborted") $("ready").textContent = "MIC ERROR: " + e.error;
       if (e.error === "not-allowed" || e.error === "service-not-allowed") {
         wantListen = false; setState("idle", "Microphone is blocked. Allow it in the browser settings.");
       }
     };
-    r.onend = () => { recActive = false; updMic(); if (wantListen && !busy) setTimeout(startRec, 300); };
+    r.onend = () => {
+      if (r !== rec) return;
+      recActive = false; audioOn = false; updMic();
+      if (wantListen && !busy && !sleeping) setTimeout(startRec, 300);
+    };
     return r;
   }
   function startRec() {
-    if (!wantListen || busy || !rec || recActive || sleeping) return;
+    if (!wantListen || busy || !rec || sleeping || recActive) return;
+    startedAt = Date.now();
     try { rec.start(); } catch (e) { /* already started */ }
   }
-  function stopRec() { try { rec && rec.abort(); } catch (e) {} recActive = false; updMic(); }
-  let recDown = 0;
-  function rebuildRec() { try { rec && rec.abort(); } catch (e) {} recActive = false; rec = buildRec(); updMic(); }
-  setInterval(() => {   // watchdog: keeps the mic on, and rebuilds the recogniser if it stays dead
-    if (wantListen && !busy && !sleeping && !recActive) {
-      startRec();
-      if (++recDown >= 4) { recDown = 0; rebuildRec(); startRec(); $("ready").textContent = "MIC RESTARTING…"; }
-    } else recDown = 0;
-  }, 1500);
+  function stopRec() { try { rec && rec.abort(); } catch (e) {} recActive = false; audioOn = false; updMic(); }
+  function rebuildRec() { try { rec && rec.abort(); } catch (e) {} recActive = false; audioOn = false; rec = buildRec(); updMic(); }
+  // a brand-new recogniser a moment after speaking: avoids Android's stale-mic state after audio playback
+  function freshMic(delay) {
+    setTimeout(() => { if (!wantListen || busy || sleeping) return; rebuildRec(); startRec(); }, delay || 600);
+  }
+  setInterval(() => {   // watchdog: if the mic is not really capturing, rebuild and restart
+    if (wantListen && !busy && !sleeping && !audioOn && Date.now() - startedAt > 3000) { rebuildRec(); startRec(); }
+  }, 1000);
   $("mic").addEventListener("click", () => { if (wantListen && !sleeping) { rebuildRec(); startRec(); $("ready").textContent = "MIC RESTARTED"; } });
 
   function wakeRegex() {
@@ -594,7 +607,7 @@ self.onmessage = async (e) => {
 
   function enterActive() {
     mode = "active";
-    setState("listening", recActive ? "Listening…" : "Starting the mic…");
+    setState("listening", audioOn ? "Listening…" : "Starting the mic…");
     clearTimeout(activeTimer);
     activeTimer = setTimeout(() => { mode = "idle"; setState("idle", "Say “Hey Jarvis”"); heardEl.textContent = ""; }, ACTIVE_MS);
   }
@@ -631,7 +644,7 @@ self.onmessage = async (e) => {
     await speak(line);
     busy = false;
     if (sleeping) return;
-    enterActive(); startRec();
+    enterActive(); freshMic(600);
   }
   function greet() { return say(partOfDay() + (callMe() ? ", " + callMe() : "") + ", how may I help?"); }
   let lastWelcome = 0;
@@ -651,7 +664,7 @@ self.onmessage = async (e) => {
     busy = false;
     if (sleeping) return;
     enterActive();
-    startRec();
+    freshMic(600);
   }
 
 
@@ -785,7 +798,7 @@ self.onmessage = async (e) => {
     } else {
       stopClap();
       if (!rec) return;
-      wantListen = true; mode = "idle"; setState("idle", "Say “Hey Jarvis”"); startRec();
+      wantListen = true; mode = "idle"; setState("idle", "Say “Hey Jarvis”"); freshMic(400);
     }
   }
   $("sleepBtn").addEventListener("click", () => { if (!rec) return; setSleep(!sleeping); });
@@ -806,8 +819,8 @@ self.onmessage = async (e) => {
     speechSynthesis.getVoices();
     rec = buildRec(); wantListen = true; mode = "idle";
     setState("idle", "Say “Hey Jarvis”");
-    loadKokoro(); startRec(); renderGreeting();
-    if (!S.gemini && !S.groq && !S.or) openSettings(); else greet();
+    loadKokoro(); renderGreeting();
+    if (!S.gemini && !S.groq && !S.or) { openSettings(); startRec(); } else greet();
   });
 
   // ---------- settings UI ----------
