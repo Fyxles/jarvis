@@ -65,6 +65,10 @@
   .card.on { display:block; } .card .h { display:none; }
   #reply { padding:8px 12px; font-size:18px; line-height:1.35; max-height:22vh; overflow:auto; white-space:pre-wrap; }
   .hidden { display:none; }
+  #nowp { display:none; align-items:center; gap:10px; margin:4px 0; max-width:96%; }
+  #nowp.on { display:flex; } #nowp iframe { width:200px; height:113px; border:1px solid rgba(var(--rgb),.4); }
+  .npr { text-align:left; min-width:0; } #nptitle { font-size:14px; color:var(--cl); max-height:3.9em; overflow:hidden; }
+  .npb { display:flex; gap:6px; margin-top:6px; } .npb button { background:rgba(var(--rgb),.1); border:1px solid rgba(var(--rgb),.4); color:var(--c); padding:6px 10px; font-size:14px; }
   #mic { width:9px; height:9px; border-radius:50%; background:#37474f; display:inline-block; }
   #mic.on { background:#3dffb8; box-shadow:0 0 8px #3dffb8; }
   .ctrls { position:relative; display:flex; justify-content:center; gap:8px; margin-top:8px; }
@@ -105,6 +109,8 @@
         <div class="center"><div class="k">STATUS</div><div class="v" id="cstate">READY</div><div class="s" id="csub">STANDBY</div></div>
       </div>
     </div>
+    <div id="nowp"><div id="ytbox"></div><div class="npr"><div id="nptitle"></div>
+      <div class="npb"><button id="npPrev">⏮</button><button id="npPlay">⏯</button><button id="npNext">⏭</button><button id="npStop">✕</button></div></div></div>
     <div class="txt">
       <div id="status">Starting…</div>
       <div class="wave"><i></i><i></i><i></i><i></i><i></i></div>
@@ -142,6 +148,8 @@
   <label><input id="s_clapOn" type="checkbox" style="width:auto"> Clap twice to wake Jarvis from sleep</label>
   <label>Clap sensitivity</label>
   <select id="s_clapSens"><option value="low">Low (loud claps only)</option><option value="normal">Normal</option><option value="high">High (picks up soft claps)</option></select>
+  <label>YouTube Data API key (for "play …" commands)</label>
+  <input id="s_ytKey" type="password" autocomplete="off">
   <label>Colour theme</label>
   <select id="s_theme"><option value="cyan">Cyan</option><option value="blue">Blue</option><option value="ember">Ember</option><option value="ice">Ice</option></select>
   <label>Speech recognition language</label>
@@ -202,7 +210,7 @@
     groqModel: "llama-3.3-70b-versatile",
     orModel: "openrouter/free",
     wake: "jarvis, jervis",
-    lang: "en-US", voice: "", rate: 1.0, callMe: "", cmv: 1, clapOn: false, clapSens: "normal", theme: "cyan",
+    lang: "en-US", voice: "", rate: 1.0, callMe: "", cmv: 1, ytKey: "", clapOn: false, clapSens: "normal", theme: "cyan",
     fOn: true, fKey: "", fId: "612b878b113047d9a770c069c8b4fdfe", fModel: "s2.1-pro-free",
     kOn: true, kVoice: "bm_george", kDtype: "q8",
     ttsOn: true, ttsModel: "gemini-3.8-flash-lite-tts, gemini-3.8-flash-tts", ttsVoice: "Charon",
@@ -226,7 +234,7 @@
   const $ = id => document.getElementById(id);
   const orb = $("orb"), statusEl = $("status"), heardEl = $("heard"), replyEl = $("reply");
   const LBL = { idle:"Standby", listening:"Listening", thinking:"Processing", speaking:"Responding" };
-  const setState = (cls, text) => { orb.className = cls; ["idle","listening","thinking","speaking"].forEach(c => document.body.classList.toggle(c, c === cls)); $("cstate").textContent = (LBL[cls] || cls).toUpperCase(); $("csub").textContent = cls === "idle" ? "SAY HEY JARVIS" : cls.toUpperCase(); statusEl.textContent = text || ""; $("p_mode").textContent = LBL[cls] || cls; };
+  const setState = (cls, text) => { orb.className = cls; ["idle","listening","thinking","speaking"].forEach(c => document.body.classList.toggle(c, c === cls)); $("cstate").textContent = (LBL[cls] || cls).toUpperCase(); $("csub").textContent = cls === "idle" ? "SAY HEY JARVIS" : cls.toUpperCase(); statusEl.textContent = text || ""; applyDuck(); $("p_mode").textContent = LBL[cls] || cls; };
   let lastClock = ""; const tick = () => { const t = new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}); if (t !== lastClock) { lastClock = t; $("clock").textContent = t; } };
   function partOfDay() { const h = new Date().getHours(); return h >= 5 && h < 12 ? "Good morning" : h >= 12 && h < 18 ? "Good afternoon" : "Good evening"; }
   function callMe() { return (S.callMe || "").trim(); }
@@ -599,6 +607,7 @@ self.onmessage = async (e) => {
       question = m ? ((m[1] || "").trim() || null) : text;
       if (!question) { enterActive(); return; }
     }
+    if (ytPlayer && MUSIC_CTRL.test(question)) { handle(question); return; }
     if (/^(go to sleep|sleep mode|sleep now|go idle|go to standby)\b/i.test(question)) { setSleep(true); return; }
     if (/^(thanks?|thank you|goodbye|bye|that'?s all|stop|never ?mind|cancel)\b/i.test(question) && question.split(/\s+/).length <= 4) {
       beep(520); clearTimeout(activeTimer); mode = "idle"; setState("idle", "Say “Hey Jarvis”"); return;
@@ -622,18 +631,90 @@ self.onmessage = async (e) => {
     busy = true; clearTimeout(activeTimer); stopRec();
     replyEl.textContent = ""; $("replyCard").classList.remove("on");
     setState("thinking", "Thinking…");
-    const answer = await ask(question);
+    const mr = await musicIntent(question);
+    const answer = mr ? mr.say : await ask(question);
     if (sleeping) { busy = false; return; }
     $("replyCard").classList.add("on");
     replyEl.textContent = answer + (lastErrs.length && /having trouble/.test(answer) ? "\n\n[" + lastErrs.join(" | ") + "]" : "");
     setState("speaking", "Speaking… (tap to stop)");
     await speak(answer);
+    if (mr && mr.after) { try { await mr.after(); } catch (e) { console.warn(e); } }
     busy = false;
     if (sleeping) return;
     enterActive();
     startRec();
   }
 
+
+
+  // ---------- music (YouTube) ----------
+  let ytPlayer = null, ytQueue = [], ytIdx = 0;
+  const YT_VOL = 70, YT_DUCK = 18;
+  const decodeHtml = t => { const x = document.createElement("textarea"); x.innerHTML = t; return x.value; };
+  const applyDuck = () => { try { if (ytPlayer && ytPlayer.setVolume) ytPlayer.setVolume((busy || mode === "active") ? YT_DUCK : YT_VOL); } catch (e) {} };
+  function loadYtApi() {
+    return new Promise(res => {
+      if (window.YT && window.YT.Player) return res();
+      window.onYouTubeIframeAPIReady = res;
+      const t = document.createElement("script"); t.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(t);
+    });
+  }
+  async function ensurePlayer() {
+    if (ytPlayer) return;
+    await loadYtApi();
+    await new Promise(ready => {
+      ytPlayer = new YT.Player("ytbox", {
+        height: "113", width: "200", playerVars: { playsinline: 1, autoplay: 1, controls: 0, rel: 0, modestbranding: 1 },
+        events: {
+          onReady: () => ready(),
+          onStateChange: e => {
+            if (e.data === 0) { if (ytIdx + 1 < ytQueue.length) playYt(ytIdx + 1); else showNp(false); }
+            if (e.data === 1) { try { $("nptitle").textContent = e.target.getVideoData().title || ""; } catch (x) {} applyDuck(); }
+          },
+          onError: () => { if (ytIdx + 1 < ytQueue.length) playYt(ytIdx + 1); else { showNp(false); $("ready").textContent = "MUSIC: CAN'T PLAY THAT"; } }
+        }
+      });
+    });
+  }
+  function showNp(on) { $("nowp").classList.toggle("on", on); }
+  async function playYt(i) {
+    await ensurePlayer();
+    ytIdx = Math.max(0, Math.min(i, ytQueue.length - 1));
+    const v = ytQueue[ytIdx]; if (!v) return;
+    $("nptitle").textContent = v.title; showNp(true);
+    ytPlayer.loadVideoById(v.id); applyDuck();
+  }
+  async function ytSearch(q) {
+    const url = "https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=8&q=" + encodeURIComponent(q) + "&key=" + encodeURIComponent(S.ytKey);
+    const r = await timedFetch(url, {}, 15000);
+    if (!r.ok) throw Object.assign(new Error("yt " + r.status), { status: r.status });
+    const j = await r.json();
+    return (j.items || []).map(it => ({ id: it.id.videoId, title: decodeHtml(it.snippet.title) }));
+  }
+  const MUSIC_CTRL = /^(pause|stop|stop the music|stop music|stop playing|resume|continue|play again|next|skip|next song|skip song|previous|previous song|volume (up|down)|louder|quieter|turn (it )?(up|down))\b/i;
+  async function musicIntent(q) {
+    const t = q.trim().replace(/[.!?]+$/, "");
+    if (ytPlayer && MUSIC_CTRL.test(t)) {
+      if (/^(pause)/i.test(t)) { ytPlayer.pauseVideo(); return { say: "Paused." }; }
+      if (/^(resume|continue|play again)/i.test(t)) { ytPlayer.playVideo(); return { say: "Resuming." }; }
+      if (/^(next|skip)/i.test(t)) { if (ytIdx + 1 < ytQueue.length) return { say: "Next song.", after: () => playYt(ytIdx + 1) }; return { say: "That was the last one." }; }
+      if (/^previous/i.test(t)) return { say: "Going back.", after: () => playYt(ytIdx - 1) };
+      if (/(up|louder)/i.test(t)) { try { ytPlayer.setVolume(Math.min(100, ytPlayer.getVolume() + 20)); } catch (e) {} return { say: "Louder." }; }
+      if (/(down|quieter)/i.test(t)) { try { ytPlayer.setVolume(Math.max(5, ytPlayer.getVolume() - 20)); } catch (e) {} return { say: "Quieter." }; }
+      ytPlayer.stopVideo(); showNp(false); return { say: "Music stopped." };
+    }
+    const m = /^(?:please\s+)?(?:play|put on|queue up)\s+(.+?)(?:\s+(?:on|in|from)\s+(?:youtube|you tube|youtube music))?$/i.exec(t);
+    if (!m) return null;
+    if (!S.ytKey) return { say: "I need a YouTube API key first. Please add it in the settings." };
+    try {
+      const items = await ytSearch(m[1]);
+      if (!items.length) return { say: "I couldn't find that one." };
+      ytQueue = items; ytIdx = 0;
+      return { say: "Playing " + items[0].title.replace(/\(.*?\)|\[.*?\]/g, "").slice(0, 70).trim() + ".", after: () => playYt(0) };
+    } catch (e) {
+      return { say: e.status === 403 ? "YouTube says the search quota is used up or the key is blocked." : "I couldn't reach YouTube." };
+    }
+  }
 
   // ---------- clap to wake (works while sleeping) ----------
   let clapStream = null, clapCtx = null, clapAn = null, clapBuf = null, clapTimer = null, clapFloor = 0.01, lastPeak = 0, lastClap = 0;
@@ -730,7 +811,7 @@ self.onmessage = async (e) => {
   }
   function openSettings() {
     $("s_gemini").value = S.gemini; $("s_models").value = S.models; $("s_groq").value = S.groq; $("s_groqModel").value = S.groqModel;
-    $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_theme").value = S.theme || "cyan"; $("s_clapOn").checked = !!S.clapOn; $("s_clapSens").value = S.clapSens || "normal"; $("s_call").value = S.callMe; $("s_lang").value = S.lang;
+    $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_theme").value = S.theme || "cyan"; $("s_ytKey").value = S.ytKey; $("s_clapOn").checked = !!S.clapOn; $("s_clapSens").value = S.clapSens || "normal"; $("s_call").value = S.callMe; $("s_lang").value = S.lang;
     $("s_rate").value = S.rate; $("s_prompt").value = S.prompt; fillVoices();
     $("s_fOn").checked = !!S.fOn; $("s_fKey").value = S.fKey; $("s_fId").value = S.fId; $("s_fModel").value = S.fModel; $("s_kOn").checked = !!S.kOn; $("s_kVoice").value = S.kVoice; $("s_kDtype").value = S.kDtype; $("s_ttsOn").checked = !!S.ttsOn; $("s_ttsVoice").value = S.ttsVoice; $("s_ttsModel").value = S.ttsModel; $("s_ttsStyle").value = S.ttsStyle;
     $("settings").style.display = "block";
@@ -742,7 +823,7 @@ self.onmessage = async (e) => {
     S.gemini = $("s_gemini").value.trim(); S.models = $("s_models").value.trim() || DEFAULTS.models;
     S.groq = $("s_groq").value.trim(); S.groqModel = $("s_groqModel").value.trim();
     S.or = $("s_or").value.trim(); S.orModel = $("s_orModel").value.trim();
-    S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.callMe = $("s_call").value.trim(); S.theme = $("s_theme").value; applyTheme(); S.clapSens = $("s_clapSens").value; setClap($("s_clapOn").checked); S.lang = $("s_lang").value;
+    S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.callMe = $("s_call").value.trim(); S.theme = $("s_theme").value; applyTheme(); S.ytKey = $("s_ytKey").value.trim(); S.clapSens = $("s_clapSens").value; setClap($("s_clapOn").checked); S.lang = $("s_lang").value;
     S.voice = $("s_voice").value; S.rate = Number($("s_rate").value) || 1; S.prompt = $("s_prompt").value.trim() || DEFAULTS.prompt;
     S.ttsOn = $("s_ttsOn").checked; S.ttsVoice = $("s_ttsVoice").value.trim() || DEFAULTS.ttsVoice; S.ttsModel = $("s_ttsModel").value.trim() || DEFAULTS.ttsModel; S.ttsStyle = $("s_ttsStyle").value;
     Object.keys(cooldown).forEach(k => { if (k.indexOf("tts:") === 0) delete cooldown[k]; });
@@ -758,6 +839,10 @@ self.onmessage = async (e) => {
   document.querySelectorAll(".chip").forEach(c => c.addEventListener("click", () => { S.theme = c.dataset.t; save(); applyTheme(); }));
   $("clapBtn").textContent = "CLAP: " + (S.clapOn ? "ON" : "OFF");
   $("clapBtn").addEventListener("click", () => setClap(!S.clapOn));
+  $("npPlay").addEventListener("click", () => { try { ytPlayer.getPlayerState() === 1 ? ytPlayer.pauseVideo() : ytPlayer.playVideo(); } catch (e) {} });
+  $("npNext").addEventListener("click", () => { if (ytIdx + 1 < ytQueue.length) playYt(ytIdx + 1); });
+  $("npPrev").addEventListener("click", () => { if (ytIdx > 0) playYt(ytIdx - 1); });
+  $("npStop").addEventListener("click", () => { try { ytPlayer.stopVideo(); } catch (e) {} showNp(false); });
   applyTheme(); renderGreeting();
   setState("idle", "Ready");
 })();
