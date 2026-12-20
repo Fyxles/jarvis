@@ -186,6 +186,13 @@
     <option value="fil-PH">Filipino</option>
     <option value="en-GB">English (UK)</option>
   </select>
+  <label><input id="s_fOn" type="checkbox" style="width:auto"> Use Fish Audio voice (needs your own API key)</label>
+  <label>Fish Audio API key</label>
+  <input id="s_fKey" type="password" autocomplete="off">
+  <label>Fish Audio voice ID (reference ID)</label>
+  <input id="s_fId" type="text">
+  <label>Fish Audio model (optional, leave s1 unless it errors)</label>
+  <input id="s_fModel" type="text">
   <label><input id="s_kOn" type="checkbox" style="width:auto"> Use on-device Kokoro voice (free, unlimited; downloads about 90 MB the first time)</label>
   <label>Kokoro voice</label>
   <select id="s_kVoice">
@@ -231,6 +238,7 @@
     orModel: "openrouter/free",
     wake: "jarvis, jervis",
     lang: "en-US", voice: "", rate: 1.0, callMe: "sir", theme: "cyan",
+    fOn: true, fKey: "", fId: "612b878b113047d9a770c069c8b4fdfe", fModel: "s1",
     kOn: true, kVoice: "bm_george", kDtype: "q8",
     ttsOn: true, ttsModel: "gemini-3.8-flash-lite-tts, gemini-3.8-flash-tts", ttsVoice: "Charon",
     ttsStyle: "Speak in a calm, refined British accent. Smooth, measured and quietly witty.",
@@ -406,8 +414,41 @@
     }
     $("ready").textContent = "VOICE: KOKORO " + (S.kVoice || "");
   }
+
+  // ---- Fish Audio voice (needs your own API key) ----
+  async function fishFetch(text) {
+    const headers = { "Content-Type": "application/json", "Authorization": "Bearer " + S.fKey };
+    if (S.fModel && S.fModel.trim()) headers["model"] = S.fModel.trim();
+    const r = await timedFetch("https://api.fish.audio/v1/tts", {
+      method: "POST", headers,
+      body: JSON.stringify({ text, reference_id: S.fId, format: "mp3", latency: "normal" })
+    }, 30000);
+    if (!r.ok) throw Object.assign(new Error("fish " + r.status), { status: r.status });
+    const ab = await r.arrayBuffer();
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const dec = await new Promise((res, rej) => { const p = actx.decodeAudioData(ab, res, rej); if (p && p.catch) p.catch(rej); });
+    return { f: dec.getChannelData(0), rate: dec.sampleRate };
+  }
+  async function speakFish(text) {
+    if (actx && actx.state === "suspended") await actx.resume();
+    const pieces = chunk(text);
+    let next = pieces.length ? fishFetch(pieces[0]) : null;
+    for (let i = 0; i < pieces.length; i++) {
+      const a = await next;
+      if (speakCancel) return;
+      next = i + 1 < pieces.length ? fishFetch(pieces[i + 1]) : null;
+      next && next.catch(() => {});
+      await playF32(a.f, a.rate);
+      if (speakCancel) return;
+    }
+    $("ready").textContent = "VOICE: FISH AUDIO";
+  }
   async function speak(text) {
     speakCancel = false;
+    if (S.fOn && S.fKey && S.fId && !(cooldown.fish > Date.now())) {
+      try { await speakFish(cleanForSpeech(text)); return; }
+      catch (e) { console.warn("fish failed", e); if (speakCancel) return; cooldown.fish = Date.now() + ((e.status === 402 || e.status === 429 || e.status === 401) ? 300000 : 30000); $("ready").textContent = "FISH FAILED (" + (e.status || String(e.message || e).slice(0, 24)) + ")"; }
+    }
     if (S.kOn && kokoro) {
       try { await speakKokoro(cleanForSpeech(text)); return; }
       catch (e) { console.warn("kokoro speak failed", e); if (speakCancel) return; $("ready").textContent = "KOKORO ERROR: " + String((e && e.message) || e).slice(0, 30); }
@@ -624,7 +665,7 @@
     $("s_gemini").value = S.gemini; $("s_models").value = S.models; $("s_groq").value = S.groq; $("s_groqModel").value = S.groqModel;
     $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_call").value = S.callMe; $("s_lang").value = S.lang;
     $("s_rate").value = S.rate; $("s_prompt").value = S.prompt; fillVoices();
-    $("s_kOn").checked = !!S.kOn; $("s_kVoice").value = S.kVoice; $("s_kDtype").value = S.kDtype; $("s_ttsOn").checked = !!S.ttsOn; $("s_ttsVoice").value = S.ttsVoice; $("s_ttsModel").value = S.ttsModel; $("s_ttsStyle").value = S.ttsStyle;
+    $("s_fOn").checked = !!S.fOn; $("s_fKey").value = S.fKey; $("s_fId").value = S.fId; $("s_fModel").value = S.fModel; $("s_kOn").checked = !!S.kOn; $("s_kVoice").value = S.kVoice; $("s_kDtype").value = S.kDtype; $("s_ttsOn").checked = !!S.ttsOn; $("s_ttsVoice").value = S.ttsVoice; $("s_ttsModel").value = S.ttsModel; $("s_ttsStyle").value = S.ttsStyle;
     $("settings").style.display = "block";
   }
   speechSynthesis.onvoiceschanged = fillVoices;
@@ -639,6 +680,7 @@
     S.ttsOn = $("s_ttsOn").checked; S.ttsVoice = $("s_ttsVoice").value.trim() || DEFAULTS.ttsVoice; S.ttsModel = $("s_ttsModel").value.trim() || DEFAULTS.ttsModel; S.ttsStyle = $("s_ttsStyle").value;
     Object.keys(cooldown).forEach(k => { if (k.indexOf("tts:") === 0) delete cooldown[k]; });
     save();
+    S.fOn = $("s_fOn").checked; S.fKey = $("s_fKey").value.trim(); S.fId = $("s_fId").value.trim(); S.fModel = $("s_fModel").value.trim(); delete cooldown.fish;
     S.kOn = $("s_kOn").checked; S.kVoice = $("s_kVoice").value; S.kDtype = $("s_kDtype").value; save(); if (S.kOn) loadKokoro();
     if (rec) { stopRec(); rec = buildRec(); }
     $("settings").style.display = "none";
