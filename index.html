@@ -146,7 +146,7 @@
   <input id="s_fKey" type="password" autocomplete="off">
   <label>Fish Audio voice ID (reference ID)</label>
   <input id="s_fId" type="text">
-  <label>Fish Audio model (optional, leave s1 unless it errors)</label>
+  <label>Fish Audio model (s2.1-pro-free works without API credit)</label>
   <input id="s_fModel" type="text">
   <label><input id="s_kOn" type="checkbox" style="width:auto"> Use on-device Kokoro voice (free, unlimited; downloads about 90 MB the first time)</label>
   <label>Kokoro voice</label>
@@ -193,7 +193,7 @@
     orModel: "openrouter/free",
     wake: "jarvis, jervis",
     lang: "en-US", voice: "", rate: 1.0, callMe: "sir", theme: "cyan",
-    fOn: true, fKey: "", fId: "612b878b113047d9a770c069c8b4fdfe", fModel: "s1",
+    fOn: true, fKey: "", fId: "612b878b113047d9a770c069c8b4fdfe", fModel: "s2.1-pro-free",
     kOn: true, kVoice: "bm_george", kDtype: "q8",
     ttsOn: true, ttsModel: "gemini-3.8-flash-lite-tts, gemini-3.8-flash-tts", ttsVoice: "Charon",
     ttsStyle: "Speak in a calm, refined British accent. Smooth, measured and quietly witty.",
@@ -205,6 +205,7 @@
   let S = Object.assign({}, DEFAULTS);
   try { Object.assign(S, JSON.parse(localStorage.getItem("jarvis") || "{}")); } catch (e) {}
   if (/:\s*$/.test(S.ttsStyle || "")) S.ttsStyle = DEFAULTS.ttsStyle;
+  if (S.fModel === "s1") S.fModel = "s2.1-pro-free";
   S.models = (S.models || "").replace(/,\s*$/, "").replace(/-\s*(,|$)/g, "$1");
   const save = () => { try { localStorage.setItem("jarvis", JSON.stringify(S)); } catch (e) {} };
 
