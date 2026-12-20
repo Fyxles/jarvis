@@ -69,7 +69,7 @@
   #nowp.on { display:flex; } #nowp iframe { width:200px; height:113px; border:1px solid rgba(var(--rgb),.4); }
   .npr { text-align:left; min-width:0; } #nptitle { font-size:14px; color:var(--cl); max-height:3.9em; overflow:hidden; }
   .npb { display:flex; gap:6px; margin-top:6px; } .npb button { background:rgba(var(--rgb),.1); border:1px solid rgba(var(--rgb),.4); color:var(--c); padding:6px 10px; font-size:14px; }
-  #mic { width:9px; height:9px; border-radius:50%; background:#37474f; display:inline-block; }
+  #mic { cursor:pointer; padding:0; width:9px; height:9px; border-radius:50%; background:#37474f; display:inline-block; }
   #mic.on { background:#3dffb8; box-shadow:0 0 8px #3dffb8; }
   .ctrls { position:relative; display:flex; justify-content:center; gap:8px; margin-top:8px; }
   #mic.clap { background:var(--alt); box-shadow:0 0 8px var(--alt); }
@@ -562,8 +562,9 @@ self.onmessage = async (e) => {
       }
       if (interim) heardEl.textContent = interim;
     };
-    r.onstart = () => { recActive = true; updMic(); };
+    r.onstart = () => { recActive = true; updMic(); if (mode === "active" && /mic/i.test(statusEl.textContent)) statusEl.textContent = "Listening…"; if (/MIC (ERROR|RESTART)/.test($("ready").textContent)) $("ready").textContent = "VOICE READY"; };
     r.onerror = e => {
+      if (e.error !== "no-speech" && e.error !== "aborted") $("ready").textContent = "MIC ERROR: " + e.error;
       if (e.error === "not-allowed" || e.error === "service-not-allowed") {
         wantListen = false; setState("idle", "Microphone is blocked. Allow it in the browser settings.");
       }
@@ -576,7 +577,15 @@ self.onmessage = async (e) => {
     try { rec.start(); } catch (e) { /* already started */ }
   }
   function stopRec() { try { rec && rec.abort(); } catch (e) {} recActive = false; updMic(); }
-  setInterval(() => { if (wantListen && !busy && !sleeping && !recActive) startRec(); }, 1500);   // watchdog: keeps the mic on
+  let recDown = 0;
+  function rebuildRec() { try { rec && rec.abort(); } catch (e) {} recActive = false; rec = buildRec(); updMic(); }
+  setInterval(() => {   // watchdog: keeps the mic on, and rebuilds the recogniser if it stays dead
+    if (wantListen && !busy && !sleeping && !recActive) {
+      startRec();
+      if (++recDown >= 4) { recDown = 0; rebuildRec(); startRec(); $("ready").textContent = "MIC RESTARTING…"; }
+    } else recDown = 0;
+  }, 1500);
+  $("mic").addEventListener("click", () => { if (wantListen && !sleeping) { rebuildRec(); startRec(); $("ready").textContent = "MIC RESTARTED"; } });
 
   function wakeRegex() {
     const words = S.wake.split(",").map(s => s.trim()).filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
@@ -585,7 +594,7 @@ self.onmessage = async (e) => {
 
   function enterActive() {
     mode = "active";
-    setState("listening", "Listening…");
+    setState("listening", recActive ? "Listening…" : "Starting the mic…");
     clearTimeout(activeTimer);
     activeTimer = setTimeout(() => { mode = "idle"; setState("idle", "Say “Hey Jarvis”"); heardEl.textContent = ""; }, ACTIVE_MS);
   }
