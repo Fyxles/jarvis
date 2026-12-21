@@ -78,7 +78,23 @@
   #mic.on { background:#3dffb8; box-shadow:0 0 8px #3dffb8; }
   .ctrls { position:relative; display:flex; justify-content:center; gap:8px; margin-top:8px; }
   #mic.clap { background:var(--alt); box-shadow:0 0 8px var(--alt); }
-  #sleepBtn, #clapBtn { font:10px "Share Tech Mono",monospace; letter-spacing:.2em; color:var(--c); background:rgba(var(--rgb),.08); border:1px solid rgba(var(--rgb),.4); padding:5px 9px; }
+  #timersBar { display:none; font:12px "Share Tech Mono",monospace; letter-spacing:.12em; color:var(--alt); margin-top:6px; }
+  #saver { display:none; position:fixed; inset:0; z-index:8; background:#000; flex-direction:column; align-items:center; justify-content:center; text-align:center; color:var(--cl); padding:20px; }
+  body.saver #saver { display:flex; }
+  #sClock { font:300 clamp(48px,17vw,180px) "Rajdhani",sans-serif; line-height:1; letter-spacing:.03em; opacity:.85; white-space:nowrap; }
+  #sDate { font-size:clamp(16px,4.5vw,30px); color:var(--dim); margin-top:6px; letter-spacing:.1em; }
+  #sWx { font:clamp(13px,3.6vw,22px) "Share Tech Mono",monospace; color:var(--c); margin-top:18px; opacity:.8; }
+  #sTimers { font:clamp(13px,3.6vw,22px) "Share Tech Mono",monospace; color:var(--alt); margin-top:10px; }
+  #sHint { position:absolute; bottom:16px; font:11px "Share Tech Mono",monospace; letter-spacing:.2em; color:#25414c; }
+  body.ringing #orb { --col:#ff5252; } body.ringing #saver, body.ringing #app { animation:flash 1s steps(2) infinite; }
+  @keyframes flash { 50% { filter:brightness(1.6); } }
+  #org { display:none; position:absolute; inset:0; z-index:25; background:#08121c; overflow:auto; padding:18px; text-align:left; }
+  #org h2 { margin:6px 0 10px; color:var(--c); letter-spacing:.15em; font-weight:400; }
+  #org h3 { margin:16px 0 6px; font:11px "Share Tech Mono",monospace; letter-spacing:.25em; color:var(--dim); text-transform:uppercase; }
+  #org .empty { color:#3d5866; font-size:14px; } #org .orow { display:flex; justify-content:space-between; align-items:center; padding:8px 10px; margin-bottom:4px; background:rgba(var(--rgb),.06); border-left:2px solid var(--c2); font-size:16px; }
+  #org .orow button { background:none; border:0; color:var(--dim); font-size:18px; padding:0 6px; }
+  #org .row { display:flex; margin-top:18px; } #org .row button { flex:1; padding:12px; border:0; border-radius:8px; font-size:16px; background:#14283a; color:var(--fg); }
+  #sleepBtn, #clapBtn, #orgBtn { font:10px "Share Tech Mono",monospace; letter-spacing:.2em; color:var(--c); background:rgba(var(--rgb),.08); border:1px solid rgba(var(--rgb),.4); padding:5px 9px; }
   body.sleeping #orb { opacity:.35; } body.sleeping .layer, body.sleeping .glow { animation-play-state:paused; }
   @media (orientation:landscape) and (max-height:520px) { #orb { max-height:min(62vh,260px); } #reply { max-height:26vh; font-size:16px; } }
   #start { position:absolute; inset:0; background:rgba(2,6,12,.95); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; z-index:20; }
@@ -103,9 +119,10 @@
     <div class="title">JARVIS</div>
     <div class="hr"><div id="ready">VOICE READY</div><span id="mic" title="Microphone"></span><span id="clock">--:--</span><button id="gear" aria-label="Settings">⚙</button></div>
   </header>
-  <div class="ctrls"><button id="clapBtn">CLAP: OFF</button><button id="sleepBtn" aria-label="Sleep">SLEEP</button></div>
+  <div class="ctrls"><button id="clapBtn">CLAP: OFF</button><button id="orgBtn">LISTS</button><button id="sleepBtn" aria-label="Sleep">SLEEP</button></div>
   <div id="wrap">
     <div><div id="greet">Hello.</div><div id="greetSub"></div></div>
+    <div id="timersBar"></div>
     <div class="ringwrap">
       <div id="orb" class="idle">
         <div class="layer la"><svg viewBox="0 0 460 460"><circle cx="230" cy="230" r="196" stroke-width="26" stroke-dasharray="228 39.04" stroke-dashoffset="-154" opacity=".85"/><circle cx="230" cy="230" r="170" stroke-width="1" opacity=".5"/></svg></div>
@@ -125,6 +142,10 @@
   </div>
   <div class="hidden"><span id="p_mode"></span><span id="p_model"></span><span id="p_mem"></span></div>
 </div>
+
+<div id="saver"><div id="sClock"></div><div id="sDate"></div><div id="sWx"></div><div id="sTimers"></div><div id="sHint">tap or say “Hey Jarvis”</div></div>
+
+<div id="org"><h2>Lists &amp; schedule</h2><div id="orgBody"></div><div class="row"><button class="cancel" id="orgClose">Close</button></div></div>
 
 <div id="start">
   <div class="t">JARVIS</div>
@@ -157,6 +178,14 @@
   <input id="s_ytKey" type="password" autocomplete="off">
   <label>Seconds of silence before Jarvis answers (default 3)</label>
   <input id="s_wait" type="number" min="1" max="8" step="0.5">
+  <label>Idle clock screen after how many minutes? (0 = never)</label>
+  <input id="s_idle" type="number" min="0" max="60" step="1">
+  <label>Home place name (for weather)</label>
+  <input id="s_place" type="text">
+  <label>Home latitude and longitude (Manila: 14.5995, 120.9842)</label>
+  <input id="s_latlon" type="text">
+  <label>Alarm song (optional, e.g. "lofi morning". Needs the YouTube key)</label>
+  <input id="s_alarmSong" type="text">
   <label>Colour theme</label>
   <select id="s_theme"><option value="cyan">Cyan</option><option value="blue">Blue</option><option value="ember">Ember</option><option value="ice">Ice</option></select>
   <label>Speech recognition language</label>
@@ -217,7 +246,7 @@
     groqModel: "llama-3.3-70b-versatile",
     orModel: "openrouter/free",
     wake: "jarvis, jervis",
-    lang: "en-US", voice: "", rate: 1.0, callMe: "", cmv: 1, ytKey: "", waitSec: 3, clapOn: false, clapSens: "normal", theme: "cyan",
+    lang: "en-US", voice: "", rate: 1.0, callMe: "", cmv: 1, ytKey: "", waitSec: 3, idleMin: 3, homePlace: "Manila", homeLat: 14.5995, homeLon: 120.9842, alarmSong: "", clapOn: false, clapSens: "normal", theme: "cyan",
     fOn: true, fKey: "", fId: "612b878b113047d9a770c069c8b4fdfe", fModel: "s2.1-pro-free",
     kOn: true, kVoice: "bm_george", kDtype: "q8",
     ttsOn: true, ttsModel: "gemini-3.8-flash-lite-tts, gemini-3.8-flash-tts", ttsVoice: "Charon",
@@ -241,8 +270,8 @@
   const $ = id => document.getElementById(id);
   const orb = $("orb"), statusEl = $("status"), heardEl = $("heard"), replyEl = $("reply");
   const LBL = { idle:"Standby", listening:"Listening", thinking:"Processing", speaking:"Responding" };
-  const setState = (cls, text) => { orb.className = cls; ["idle","listening","thinking","speaking"].forEach(c => document.body.classList.toggle(c, c === cls)); $("cstate").textContent = (LBL[cls] || cls).toUpperCase(); $("csub").textContent = cls === "idle" ? "SAY HEY JARVIS" : cls.toUpperCase(); statusEl.textContent = text || ""; applyDuck(); $("p_mode").textContent = LBL[cls] || cls; };
-  let lastClock = ""; const tick = () => { const t = new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}); if (t !== lastClock) { lastClock = t; $("clock").textContent = t; } };
+  const setState = (cls, text) => { orb.className = cls; ["idle","listening","thinking","speaking"].forEach(c => document.body.classList.toggle(c, c === cls)); $("cstate").textContent = (LBL[cls] || cls).toUpperCase(); $("csub").textContent = cls === "idle" ? "SAY HEY JARVIS" : cls.toUpperCase(); statusEl.textContent = text || ""; if (cls !== "idle") wakeScreen(); applyDuck(); $("p_mode").textContent = LBL[cls] || cls; };
+  let lastClock = ""; const tick = () => { const t = new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}); if (t !== lastClock) { lastClock = t; $("clock").textContent = t; $("sClock").textContent = t; $("sDate").textContent = new Date().toLocaleDateString("en-PH", { weekday: "long", month: "long", day: "numeric" }); } };
   function partOfDay() { const h = new Date().getHours(); return h >= 5 && h < 12 ? "Good morning" : h >= 12 && h < 18 ? "Good afternoon" : "Good evening"; }
   function callMe() { return (S.callMe || "").trim(); }
   let lastGreet = "";
@@ -289,6 +318,7 @@
   function beep(freq = 880, dur = 0.12) {
     try {
       actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === "suspended") actx.resume();
       const o = actx.createOscillator(), g = actx.createGain();
       o.frequency.value = freq; o.connect(g); g.connect(actx.destination);
       g.gain.setValueAtTime(0.15, actx.currentTime);
@@ -497,7 +527,7 @@ self.onmessage = async (e) => {
 
   // ---------- LLM providers ----------
   function sysPrompt() {
-    return S.prompt + (callMe() ? " Address the user as \"" + callMe() + "\" occasionally." : "") + " The current date and time is " + new Date().toLocaleString("en-PH", { dateStyle: "full", timeStyle: "short" }) + ".";
+    return S.prompt + (callMe() ? " Address the user as \"" + callMe() + "\" occasionally." : "") + notesText() + " The current date and time is " + new Date().toLocaleString("en-PH", { dateStyle: "full", timeStyle: "short" }) + ".";
   }
   async function timedFetch(url, opts, ms = 20000) {
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
@@ -595,6 +625,7 @@ self.onmessage = async (e) => {
     r._consumed = 0; r._len = 0;
     r.onresult = e => {
       if (r !== rec) return;
+      wakeScreen();
       r._len = e.results.length;
       let fin = "", interim = "";
       for (let i = r._consumed; i < e.results.length; i++) {
@@ -665,6 +696,7 @@ self.onmessage = async (e) => {
   function onFinal(text) {
     if (busy || !text) return;
     heardEl.textContent = text;
+    if (ringing && /\b(stop|dismiss|enough|quiet|silence|okay|ok|thank|snooze|off|shut|cancel)\b/i.test(text)) { dismissRing(/snooze/i.test(text)); return; }
     if (/\b(?:i['’]?m|i am|we['’]?re|we are)\s+(?:back\s+)?home\b/i.test(text) && Date.now() - lastWelcome > 15000) {
       lastWelcome = Date.now(); say("Welcome home."); return;
     }
@@ -703,7 +735,7 @@ self.onmessage = async (e) => {
     busy = true; clearTimeout(activeTimer); stopRec();
     addLog("u", question);
     setState("thinking", "Thinking…");
-    const mr = await musicIntent(question);
+    const mr = (await localIntent(question)) || (await musicIntent(question));
     const answer = mr ? mr.say : await ask(question);
     if (sleeping) { busy = false; return; }
     addLog("j", answer + (lastErrs.length && /having trouble/.test(answer) ? "\n[" + lastErrs.join(" | ") + "]" : ""));
@@ -826,6 +858,265 @@ self.onmessage = async (e) => {
     }
   }
 
+// ==PARSER==
+  const UNIT_MS = { h: 3600000, m: 60000, s: 1000 };
+  const unitKey = u => { u = u.toLowerCase(); return u[0] === "h" ? "h" : (u[0] === "m" ? "m" : "s"); };
+  function numVal(w) { w = String(w).toLowerCase().trim(); if (/^(a|an)$/.test(w)) return 1; if (/^\d+$/.test(w)) return parseInt(w, 10); const n = toNum(w); return n === null ? 0 : n; }
+  function parseDuration(str) {
+    const s = String(str).toLowerCase();
+    if (/\b(?:an|one) hour and a half\b|\bone and a half hours?\b/.test(s)) return 5400000;
+    if (/\bhalf (?:an |a )?hour\b/.test(s)) return 1800000;
+    const re = new RegExp("\\b(" + NUMW + "|an|a)\\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\\b", "gi");
+    let total = 0, found = false, m;
+    while ((m = re.exec(s))) { total += numVal(m[1]) * UNIT_MS[unitKey(m[2])]; found = true; }
+    return found && total > 0 ? total : null;
+  }
+  function parseClock(str, now) {
+    const s = String(str).toLowerCase();
+    let h = null, mi = 0, mer = null, m;
+    if (/\bnoon\b/.test(s)) { h = 12; mer = "pm"; }
+    else if (/\bmidnight\b/.test(s)) { h = 12; mer = "am"; }
+    else if ((m = /\b(\d{1,2})[:.](\d{2})\b/.exec(s))) { h = +m[1]; mi = +m[2]; }
+    else if ((m = /\b(\d{1,2})\s+(\d{2})\b/.exec(s)) && +m[1] <= 12 && +m[2] < 60) { h = +m[1]; mi = +m[2]; }
+    else if ((m = /\b(\d{3,4})\b/.exec(s))) { const d = m[1].padStart(4, "0"); h = +d.slice(0, 2); mi = +d.slice(2); }
+    else if ((m = /\b(\d{1,2})\b/.exec(s))) { h = +m[1]; }
+    if (h === null || h > 24 || mi > 59) return null;
+    if (/\b(?:p\.?\s?m\.?)(?=\W|$)|\b(?:afternoon|evening|tonight|at night)\b/.test(s)) mer = mer || "pm";
+    if (/\b(?:a\.?\s?m\.?)(?=\W|$)|\bin the morning\b/.test(s)) mer = mer || "am";
+    const cands = [];
+    if (mer) cands.push(((h % 12) + (mer === "pm" ? 12 : 0)) % 24);
+    else if (h >= 1 && h <= 12) { cands.push(h % 12, (h % 12) + 12); }
+    else cands.push(h % 24);
+    const tomorrow = /\btomorrow\b/.test(s);
+    let best = null;
+    for (const hh of cands) {
+      const d = new Date(now); d.setHours(hh, mi, 0, 0);
+      if (tomorrow) { if (d.toDateString() === new Date(now).toDateString()) d.setDate(d.getDate() + 1); }
+      else if (d <= now) d.setDate(d.getDate() + 1);
+      if (!best || d < best) best = d;
+    }
+    return best;
+  }
+  const DUR_CHUNK = "(?:(?:" + NUMW + "|an|a)\\s*(?:hours?|hrs?|minutes?|mins?|seconds?|secs?)\\s*(?:and\\s*)?|half (?:an |a )?hour\\s*|an hour and a half\\s*)+";
+  function parseRemind(rest, now) {
+    let s = " " + rest.trim() + " ", at = null, m;
+    const tomorrow = /\btomorrow\b/i.test(s);
+    if ((m = new RegExp("\\bin\\s+(" + DUR_CHUNK + ")", "i").exec(s))) {
+      const ms = parseDuration(m[1]); if (ms) { at = new Date(now.getTime() + ms); s = s.replace(m[0], " "); }
+    }
+    if (!at && (m = /\b(?:at|by)\s+((?:\d{1,2}(?:[:.]\d{2})?|\d{3,4})\s*(?:a\.?\s?m\.?|p\.?\s?m\.?|in the (?:morning|afternoon|evening)|tonight)?|noon|midnight)/i.exec(s))) {
+      at = parseClock(m[1] + (tomorrow ? " tomorrow" : ""), now); if (at) s = s.replace(m[0], " ");
+    }
+    if (!at && tomorrow) { at = new Date(now); at.setDate(at.getDate() + 1); at.setHours(9, 0, 0, 0); }
+    s = s.replace(/\btomorrow\b/i, " ").replace(/\s+/g, " ").trim().replace(/^(?:to|that)\s+/i, "").replace(/\s+(?:and|at|in)$/i, "").trim();
+    return { at, text: s };
+  }
+  const splitItems = s => s.split(/\s*(?:,|\band\b)\s*/i).map(x => x.trim()).filter(Boolean);
+  function parseLocal(q, now) {
+    const t = q.trim().replace(/[.!?]+$/, "").replace(/\s+/g, " "), l = t.toLowerCase();
+    let m;
+    if (/^(?:good morning|morning briefing|daily briefing|brief me|give me (?:my |the |a )?(?:morning |daily )?(?:briefing|update|rundown)|what'?s my day (?:look like|like)|what'?s the news|what is the news)\b/.test(l)) return { type: "briefing" };
+    if ((m = /^(?:cancel|delete|remove|clear)\s+(?:all\s+)?(?:of\s+)?(?:the\s+|my\s+)?(timers?|alarms?|reminders?)\b/.exec(l))) return { type: "cancel", what: m[1][0] };
+    if (/^(?:how much time|how long|what'?s the time|time)\b.*\b(?:left|remaining)\b|\btimer\b.*\b(?:left|remaining)\b/.test(l)) return { type: "timeleft" };
+    if (/\btimers?\b/.test(l)) {
+      const ms = parseDuration(l);
+      if (ms && /^(?:please\s+)?(?:set|start|create|make|put|begin|give me|i need|can you|could you)\b|^\w+(?:\s\w+)?\s+timers?\b|^timers?\b|^(?:a|an)\s/.test(l)) return { type: "timer", ms };
+      if (/^(?:please\s+)?(?:set|start|create|make)\b.*\btimer\b/.test(l)) return { type: "ask", say: "For how long should I set the timer?" };
+    }
+    if ((m = /^wake me(?: up)?\s+(?:at|by|for)\s+(.+)$/.exec(l))) { const d = parseClock(m[1], now); return d ? { type: "alarm", at: d } : { type: "ask", say: "What time should I wake you?" }; }
+    if (/^(?:please\s+)?(?:set|create|make|add)\b.*\balarm\b|^(?:an?\s+)?alarm\b.*\b(?:for|at)\b/.test(l)) {
+      m = /\b(?:for|at|by)\s+(.+)$/.exec(l); const d = m ? parseClock(m[1], now) : null;
+      return d ? { type: "alarm", at: d } : { type: "ask", say: "What time should I set the alarm for?" };
+    }
+    if ((m = /^(?:please\s+)?remind me\b\s*(.*)$/.exec(t.replace(/^(?:hey\s+)?jarvis[, ]*/i, "")) ) || (m = /^(?:please\s+)?remind me\b\s*(.*)$/i.exec(t))) {
+      const r = parseRemind(m[1] || "", now);
+      if (!r.text) return { type: "ask", say: "What should I remind you about?" };
+      return { type: "remind", at: r.at, text: r.text };
+    }
+    if (/^(?:what(?:'s| are| is)?|read|list|show|tell me|do i have)\b.*\breminders?\b/.test(l)) return { type: "reminders_read" };
+    const LST = "(?:the\\s+|my\\s+|our\\s+)?(?:shopping\\s+|grocery\\s+|groceries\\s+)?list";
+    if ((m = new RegExp("^(?:please\\s+)?(?:add|put)\\s+(.+?)\\s+(?:to|on|onto|in)\\s+" + LST + "$", "i").exec(t))) return { type: "list_add", items: splitItems(m[1]) };
+    if ((m = new RegExp("^(?:please\\s+)?(?:remove|delete|take)\\s+(.+?)\\s+(?:from|off)\\s+" + LST + "$", "i").exec(t))) return { type: "list_remove", items: splitItems(m[1]) };
+    if (new RegExp("^(?:please\\s+)?(?:clear|empty|delete)\\s+(?:all\\s+)?" + LST + "$", "i").test(t)) return { type: "list_clear" };
+    if (new RegExp("^(?:what'?s|what is|what do we have|read|show|tell me|check)\\b.*\\b(?:shopping|grocery|groceries)\\s*list\\b|^(?:what'?s|what is)\\s+on\\s+(?:the\\s+|my\\s+|our\\s+)?list$", "i").test(t)) return { type: "list_read" };
+    if (/^(?:what do you remember|what do you know about us|read (?:my |the )?notes|what are my notes)$/.test(l)) return { type: "note_read" };
+    if (/^(?:forget everything|forget all|clear (?:all )?(?:my |the )?notes)$/.test(l)) return { type: "note_forget", text: null };
+    if ((m = /^forget\s+(?:about\s+)?(?:that\s+)?(.+)$/.exec(t))) return { type: "note_forget", text: m[1] };
+    if ((m = /^(?:please\s+)?(?:remember|make a note|take a note|note)\s+(?:that\s+)?(.+)$/i.exec(t)) && !/^when\b/i.test(m[1])) return { type: "note_add", text: m[1] };
+    return null;
+  }
+// ==/PARSER==
+
+  // ---------- organiser data: timers, alarms, reminders, lists, notes ----------
+  let DB = { sched: [], todo: [], shop: [], notes: [] };
+  try { Object.assign(DB, JSON.parse(localStorage.getItem("jarvisData") || "{}")); } catch (e) {}
+  const uid = () => Math.random().toString(36).slice(2, 9);
+  const fmtClock = d => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const joinNice = a => a.length <= 1 ? (a[0] || "") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
+  const youify = t => t.replace(/\bmyself\b/gi, "yourself").replace(/\bmy\b/gi, "your").replace(/\bmine\b/gi, "yours").replace(/\bme\b/gi, "you").replace(/\bI\b/g, "you");
+  function fmtDur(ms) {
+    const s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60, p = [];
+    if (h) p.push(h + " hour" + (h > 1 ? "s" : "")); if (m) p.push(m + " minute" + (m > 1 ? "s" : "")); if (x || !p.length) p.push(x + " second" + (x !== 1 ? "s" : ""));
+    return joinNice(p);
+  }
+  const clockShort = ms => { const s = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ":" : "") + String(m).padStart(2, h ? "0" : "0") + ":" + String(x).padStart(2, "0"); };
+  function saveDB() {
+    try { localStorage.setItem("jarvisData", JSON.stringify(DB)); } catch (e) {}
+    lastTimers = ""; renderTimers();
+    if ($("org").style.display === "block") renderOrg();
+  }
+  let lastTimers = "";
+  function renderTimers() {
+    const now = Date.now();
+    const items = DB.sched.filter(x => x.type === "timer" || x.type === "alarm").sort((a, b) => a.at - b.at);
+    const txt = items.map(x => x.type === "timer" ? "⏱ " + clockShort(x.at - now) + (x.text ? " " + x.text : "") : "⏰ " + fmtClock(new Date(x.at))).join("   ");
+    if (txt === lastTimers) return; lastTimers = txt;
+    $("timersBar").textContent = txt; $("timersBar").style.display = txt ? "block" : "none";
+    $("sTimers").textContent = txt;
+  }
+
+  // ---------- alarm sound ----------
+  let ringing = false, ringTimer = null, ringStop = null;
+  function startRing() {
+    if (ringing) return; ringing = true; document.body.classList.add("ringing");
+    const pat = () => { beep(988, 0.16); setTimeout(() => beep(988, 0.16), 230); setTimeout(() => beep(988, 0.16), 460); };
+    pat(); ringTimer = setInterval(pat, 1600); ringStop = setTimeout(() => dismissRing(false), 90000);
+  }
+  function dismissRing(snooze) {
+    if (!ringing) return;
+    ringing = false; document.body.classList.remove("ringing"); clearInterval(ringTimer); clearTimeout(ringStop);
+    if (snooze) { DB.sched.push({ id: uid(), type: "timer", at: Date.now() + 300000, text: "snooze" }); saveDB(); }
+  }
+
+  // ---------- scheduler ----------
+  async function waitIdle() { for (let i = 0; i < 40 && busy; i++) await new Promise(r => setTimeout(r, 500)); }
+  let firing = false;
+  async function fireItem(it) {
+    wakeScreen();
+    const msg = it.type === "timer" ? (it.text === "snooze" ? "Snooze is over." : "Your timer for " + it.text + " is done.")
+      : it.type === "alarm" ? partOfDay() + ". It's " + fmtClock(new Date()) + "."
+      : "Reminder: " + youify(it.text) + ".";
+    await waitIdle();
+    await say(msg);
+    if (it.type === "alarm" && S.alarmSong && S.ytKey) {
+      try { const mr = await musicIntent("play " + S.alarmSong); if (mr && mr.after) await mr.after(); } catch (e) { startRing(); }
+    } else if (it.type !== "remind") startRing();
+  }
+  async function schedTick() {
+    renderTimers();
+    if (firing) return;
+    const now = Date.now(), due = DB.sched.filter(x => x.at <= now);
+    if (!due.length) return;
+    firing = true;
+    DB.sched = DB.sched.filter(x => x.at > now); saveDB();
+    for (const it of due) { if (now - it.at > 600000) continue; try { await fireItem(it); } catch (e) { console.warn(e); } }
+    firing = false;
+  }
+
+  // ---------- weather (free, no key) ----------
+  let wx = null;
+  const WC = c => c === 0 ? "clear" : c <= 2 ? "partly cloudy" : c === 3 ? "overcast" : c <= 48 ? "foggy" : c <= 57 ? "drizzly" : c <= 67 ? "rainy" : c <= 77 ? "snowy" : c <= 82 ? "showery" : c <= 86 ? "snow showers" : "stormy";
+  const wxText = () => wx ? wx.t + " degrees, " + WC(wx.code) + ". High " + wx.hi + ", low " + wx.lo + ", " + wx.rain + " percent chance of rain" : "";
+  function renderWx() { $("sWx").textContent = wx ? (S.homePlace ? S.homePlace + "  " : "") + wx.t + "°  " + WC(wx.code) + "  ·  H " + wx.hi + "°  L " + wx.lo + "°  ·  Rain " + wx.rain + "%" : ""; }
+  async function loadWeather() {
+    if (!S.homeLat || !S.homeLon) return wx;
+    try {
+      const r = await timedFetch("https://api.open-meteo.com/v1/forecast?latitude=" + encodeURIComponent(S.homeLat) + "&longitude=" + encodeURIComponent(S.homeLon) + "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1", {}, 10000);
+      if (!r.ok) return wx;
+      const j = await r.json();
+      wx = { t: Math.round(j.current.temperature_2m), code: j.current.weather_code, hi: Math.round(j.daily.temperature_2m_max[0]), lo: Math.round(j.daily.temperature_2m_min[0]), rain: j.daily.precipitation_probability_max[0] };
+      renderWx();
+    } catch (e) {}
+    return wx;
+  }
+
+  // ---------- idle clock screen ----------
+  let lastAct = Date.now();
+  function wakeScreen() { lastAct = Date.now(); document.body.classList.remove("saver"); }
+  const touchAct = wakeScreen;
+  setInterval(() => {
+    const ms = (Number(S.idleMin) || 0) * 60000;
+    if (ms && !busy && !ringing && (wantListen || sleeping) && Date.now() - lastAct > ms) document.body.classList.add("saver");
+  }, 5000);
+  document.addEventListener("pointerdown", () => { wakeScreen(); if (ringing) dismissRing(false); }, true);
+
+  // ---------- local commands ----------
+  const notesText = () => DB.notes.length ? " Things the family asked you to remember: " + DB.notes.join("; ") + "." : "";
+  function remindersSpoken() {
+    const items = DB.sched.filter(x => x.type === "remind").sort((a, b) => a.at - b.at).map(x => youify(x.text) + " at " + fmtClock(new Date(x.at)));
+    return items.concat(DB.todo.map(youify));
+  }
+  async function runLocal(a) {
+    const now = Date.now();
+    switch (a.type) {
+      case "ask": return { say: a.say };
+      case "timer": DB.sched.push({ id: uid(), type: "timer", at: now + a.ms, text: fmtDur(a.ms) }); saveDB(); return { say: "Timer set for " + fmtDur(a.ms) + "." };
+      case "alarm": {
+        DB.sched.push({ id: uid(), type: "alarm", at: a.at.getTime(), text: "" }); saveDB();
+        return { say: "Alarm set for " + fmtClock(a.at) + (a.at.toDateString() !== new Date().toDateString() ? " tomorrow." : ".") };
+      }
+      case "remind":
+        if (!a.at) { DB.todo.push(a.text); saveDB(); return { say: "Added to your to-do list: " + youify(a.text) + "." }; }
+        DB.sched.push({ id: uid(), type: "remind", at: a.at.getTime(), text: a.text }); saveDB();
+        return { say: "Okay, I'll remind you to " + youify(a.text) + (a.at - now < 7200000 ? " in " + fmtDur(a.at - now) : " at " + fmtClock(a.at)) + "." };
+      case "cancel": {
+        const kind = { t: "timer", a: "alarm", r: "remind" }[a.what], n = DB.sched.filter(x => x.type === kind).length + (kind === "remind" ? DB.todo.length : 0);
+        DB.sched = DB.sched.filter(x => x.type !== kind); if (kind === "remind") DB.todo = []; saveDB(); dismissRing(false);
+        return { say: n ? "Cancelled." : "You don't have any " + (kind === "remind" ? "reminders" : kind + "s") + "." };
+      }
+      case "timeleft": {
+        const ts = DB.sched.filter(x => x.type === "timer").sort((p, q) => p.at - q.at);
+        return { say: ts.length ? joinNice(ts.map(x => "The timer for " + x.text + " has " + fmtDur(x.at - now) + " left")) + "." : "There are no timers running." };
+      }
+      case "reminders_read": { const r = remindersSpoken(); return { say: r.length ? "You have: " + joinNice(r) + "." : "You have no reminders." }; }
+      case "list_add": {
+        const add = a.items.filter(i => !DB.shop.some(x => x.toLowerCase() === i.toLowerCase())); DB.shop.push(...add); saveDB();
+        return { say: add.length ? "Added " + joinNice(add) + " to the shopping list." : "That's already on the list." };
+      }
+      case "list_read": return { say: DB.shop.length ? "Your shopping list has " + joinNice(DB.shop) + "." : "Your shopping list is empty." };
+      case "list_remove": {
+        const before = DB.shop.length; DB.shop = DB.shop.filter(x => !a.items.some(i => x.toLowerCase().includes(i.toLowerCase()))); saveDB();
+        return { say: before !== DB.shop.length ? "Removed." : "I couldn't find that on the list." };
+      }
+      case "list_clear": DB.shop = []; saveDB(); return { say: "The shopping list is cleared." };
+      case "note_add": DB.notes.push(a.text); saveDB(); return { say: "Okay, I'll remember that." };
+      case "note_read": return { say: DB.notes.length ? "I remember: " + DB.notes.join(". ") + "." : "I'm not remembering anything yet." };
+      case "note_forget": {
+        const before = DB.notes.length;
+        if (!a.text) DB.notes = []; else { const w = a.text.toLowerCase().split(/\s+/).filter(x => x.length > 3); DB.notes = DB.notes.filter(n => !(w.length ? w.some(x => n.toLowerCase().includes(x)) : n.toLowerCase().includes(a.text.toLowerCase()))); }
+        saveDB(); return { say: before !== DB.notes.length ? "Forgotten." : "I couldn't find that in my notes." };
+      }
+      case "briefing": {
+        await loadWeather();
+        const today = new Date().toDateString(), rem = DB.sched.filter(x => x.type === "remind" && new Date(x.at).toDateString() === today).map(x => youify(x.text) + " at " + fmtClock(new Date(x.at))).concat(DB.todo.map(youify));
+        const prompt = "Give me a short spoken morning briefing of about 25 seconds. Start with a warm greeting for the time of day and today's date. " +
+          (wx ? "The weather in " + (S.homePlace || "town") + " is " + wxText() + ". " : "") +
+          (rem.length ? "My reminders today: " + joinNice(rem) + ". " : "I have no reminders today. ") +
+          "Finish with the top three news headlines in the Philippines right now, one short sentence each. Plain spoken sentences only.";
+        return { say: await ask(prompt) };
+      }
+    }
+    return null;
+  }
+  async function localIntent(q) { const a = parseLocal(q, new Date()); return a ? await runLocal(a) : null; }
+
+  // ---------- organiser screen ----------
+  function renderOrg() {
+    const body = $("orgBody"); body.textContent = "";
+    const sec = (title, rows) => {
+      const h = document.createElement("h3"); h.textContent = title; body.appendChild(h);
+      if (!rows.length) { const e = document.createElement("div"); e.className = "empty"; e.textContent = "Nothing here"; body.appendChild(e); return; }
+      rows.forEach(r => { const d = document.createElement("div"); d.className = "orow"; const t = document.createElement("span"); t.textContent = r.t;
+        const x = document.createElement("button"); x.textContent = "✕"; x.addEventListener("click", r.del); d.appendChild(t); d.appendChild(x); body.appendChild(d); });
+    };
+    const now = Date.now();
+    sec("Timers & alarms", DB.sched.filter(x => x.type !== "remind").sort((a, b) => a.at - b.at).map(x => ({ t: (x.type === "timer" ? "⏱ " + (x.text || "") + " (" + clockShort(x.at - now) + " left)" : "⏰ " + fmtClock(new Date(x.at))), del: () => { DB.sched = DB.sched.filter(y => y.id !== x.id); saveDB(); } })));
+    sec("Reminders", DB.sched.filter(x => x.type === "remind").sort((a, b) => a.at - b.at).map(x => ({ t: fmtClock(new Date(x.at)) + "  " + x.text, del: () => { DB.sched = DB.sched.filter(y => y.id !== x.id); saveDB(); } })).concat(DB.todo.map((t, i) => ({ t: "To do: " + t, del: () => { DB.todo.splice(i, 1); saveDB(); } }))));
+    sec("Shopping list", DB.shop.map((t, i) => ({ t, del: () => { DB.shop.splice(i, 1); saveDB(); } })));
+    sec("Things I remember", DB.notes.map((t, i) => ({ t, del: () => { DB.notes.splice(i, 1); saveDB(); } })));
+  }
+  const openOrg = () => { renderOrg(); $("org").style.display = "block"; };
+
   // ---------- clap to wake (works while sleeping) ----------
   let clapStream = null, clapCtx = null, clapAn = null, clapBuf = null, clapTimer = null, clapFloor = 0.01, lastPeak = 0, lastClap = 0;
   const CLAP_THR = { low: 0.55, normal: 0.38, high: 0.24 };
@@ -921,7 +1212,7 @@ self.onmessage = async (e) => {
   }
   function openSettings() {
     $("s_gemini").value = S.gemini; $("s_models").value = S.models; $("s_groq").value = S.groq; $("s_groqModel").value = S.groqModel;
-    $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_theme").value = S.theme || "cyan"; $("s_ytKey").value = S.ytKey; $("s_wait").value = S.waitSec; $("s_clapOn").checked = !!S.clapOn; $("s_clapSens").value = S.clapSens || "normal"; $("s_call").value = S.callMe; $("s_lang").value = S.lang;
+    $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_theme").value = S.theme || "cyan"; $("s_ytKey").value = S.ytKey; $("s_wait").value = S.waitSec; $("s_idle").value = S.idleMin; $("s_place").value = S.homePlace; $("s_latlon").value = S.homeLat + ", " + S.homeLon; $("s_alarmSong").value = S.alarmSong; $("s_clapOn").checked = !!S.clapOn; $("s_clapSens").value = S.clapSens || "normal"; $("s_call").value = S.callMe; $("s_lang").value = S.lang;
     $("s_rate").value = S.rate; $("s_prompt").value = S.prompt; fillVoices();
     $("s_fOn").checked = !!S.fOn; $("s_fKey").value = S.fKey; $("s_fId").value = S.fId; $("s_fModel").value = S.fModel; $("s_kOn").checked = !!S.kOn; $("s_kVoice").value = S.kVoice; $("s_kDtype").value = S.kDtype; $("s_ttsOn").checked = !!S.ttsOn; $("s_ttsVoice").value = S.ttsVoice; $("s_ttsModel").value = S.ttsModel; $("s_ttsStyle").value = S.ttsStyle;
     $("settings").style.display = "block";
@@ -933,7 +1224,7 @@ self.onmessage = async (e) => {
     S.gemini = $("s_gemini").value.trim(); S.models = $("s_models").value.trim() || DEFAULTS.models;
     S.groq = $("s_groq").value.trim(); S.groqModel = $("s_groqModel").value.trim();
     S.or = $("s_or").value.trim(); S.orModel = $("s_orModel").value.trim();
-    S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.callMe = $("s_call").value.trim(); S.theme = $("s_theme").value; applyTheme(); S.ytKey = $("s_ytKey").value.trim(); S.waitSec = Number($("s_wait").value) || 3; S.clapSens = $("s_clapSens").value; setClap($("s_clapOn").checked); S.lang = $("s_lang").value;
+    S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.callMe = $("s_call").value.trim(); S.theme = $("s_theme").value; applyTheme(); S.ytKey = $("s_ytKey").value.trim(); S.waitSec = Number($("s_wait").value) || 3; S.idleMin = Math.max(0, Number($("s_idle").value) || 0); S.homePlace = $("s_place").value.trim(); S.alarmSong = $("s_alarmSong").value.trim(); { const ll = $("s_latlon").value.split(/[,\s]+/).map(Number).filter(n => !isNaN(n)); if (ll.length >= 2) { S.homeLat = ll[0]; S.homeLon = ll[1]; } } loadWeather(); S.clapSens = $("s_clapSens").value; setClap($("s_clapOn").checked); S.lang = $("s_lang").value;
     S.voice = $("s_voice").value; S.rate = Number($("s_rate").value) || 1; S.prompt = $("s_prompt").value.trim() || DEFAULTS.prompt;
     S.ttsOn = $("s_ttsOn").checked; S.ttsVoice = $("s_ttsVoice").value.trim() || DEFAULTS.ttsVoice; S.ttsModel = $("s_ttsModel").value.trim() || DEFAULTS.ttsModel; S.ttsStyle = $("s_ttsStyle").value;
     Object.keys(cooldown).forEach(k => { if (k.indexOf("tts:") === 0) delete cooldown[k]; });
@@ -954,7 +1245,10 @@ self.onmessage = async (e) => {
   $("npPrev").addEventListener("click", () => { if (ytIdx > 0) playYt(ytIdx - 1); });
   $("npStop").addEventListener("click", () => { ytWant = false; try { ytPlayer.stopVideo(); } catch (e) {} showNp(false); });
   $("logClear").addEventListener("click", () => { logArr = []; try { localStorage.removeItem("jarvisLog"); } catch (e) {} renderLog(); });
-  renderLog(); applyTheme(); renderGreeting();
+  renderLog(); $("orgBtn").addEventListener("click", openOrg); $("orgClose").addEventListener("click", () => { $("org").style.display = "none"; });
+  $("saver").addEventListener("click", wakeScreen);
+  renderTimers(); setInterval(schedTick, 1000); loadWeather(); setInterval(loadWeather, 1800000);
+  applyTheme(); renderGreeting();
   setState("idle", "Ready");
 })();
 </script>
