@@ -62,8 +62,13 @@
   body.speaking .wave, body.listening .wave { opacity:1; } body.speaking .wave i, body.listening .wave i { animation-play-state:running; }
   #heard { font-size:14px; color:var(--dim); min-height:18px; font-style:italic; }
   .card { display:none; margin-top:6px; text-align:left; border-left:2px solid var(--c2); background:rgba(var(--rgb),.06); }
-  .card.on { display:block; } .card .h { display:none; }
-  #reply { padding:8px 12px; font-size:18px; line-height:1.35; max-height:22vh; overflow:auto; white-space:pre-wrap; }
+  .card.on { display:block; }
+  .card .h { display:flex; justify-content:space-between; align-items:center; padding:4px 10px; font:9px "Share Tech Mono",monospace; letter-spacing:.2em; color:var(--dim); border-bottom:1px solid rgba(var(--rgb),.2); }
+  .card .h b { font-weight:400; color:var(--alt); margin-right:6px; }
+  #logClear { font:9px "Share Tech Mono",monospace; letter-spacing:.15em; color:var(--dim); background:none; border:1px solid rgba(var(--rgb),.3); padding:2px 6px; }
+  .msg { margin-bottom:8px; } .msg .who { display:block; font:9px "Share Tech Mono",monospace; letter-spacing:.25em; color:var(--dim); }
+  .msg.u { color:var(--dim); font-size:15px; } .msg.j { color:var(--fg); }
+  #reply { padding:8px 12px; font-size:17px; line-height:1.35; max-height:26vh; overflow-y:auto; white-space:pre-wrap; -webkit-overflow-scrolling:touch; }
   .hidden { display:none; }
   #nowp { display:none; align-items:center; gap:10px; margin:4px 0; max-width:96%; }
   #nowp.on { display:flex; } #nowp iframe { width:200px; height:113px; border:1px solid rgba(var(--rgb),.4); }
@@ -115,7 +120,7 @@
       <div id="status">Starting…</div>
       <div class="wave"><i></i><i></i><i></i><i></i><i></i></div>
       <div id="heard"></div>
-      <div class="card" id="replyCard"><div class="h"><span>LAST RESPONSE</span><b id="turnsBadge">0 TURNS</b></div><div id="reply"></div></div>
+      <div class="card" id="replyCard"><div class="h"><span>CONVERSATION</span><span><b id="turnsBadge">0 TURNS</b> <button id="logClear">CLEAR</button></span></div><div id="reply"></div></div>
     </div>
   </div>
   <div class="hidden"><span id="p_mode"></span><span id="p_model"></span><span id="p_mem"></span></div>
@@ -247,6 +252,26 @@
     $("greet").innerHTML = h; $("greetSub").textContent = sub;
   }
   tick(); setInterval(() => { tick(); renderGreeting(); }, 5000);
+
+  // ---------- conversation log (scrollable, kept between visits) ----------
+  let logArr = [];
+  try { logArr = JSON.parse(localStorage.getItem("jarvisLog") || "[]"); } catch (e) {}
+  function renderLog() {
+    replyEl.textContent = "";
+    logArr.forEach(m => {
+      const d = document.createElement("div"); d.className = "msg " + m.r;
+      const w = document.createElement("span"); w.className = "who"; w.textContent = m.r === "u" ? "YOU" : "JARVIS";
+      const t = document.createElement("div"); t.textContent = m.t;
+      d.appendChild(w); d.appendChild(t); replyEl.appendChild(d);
+    });
+    $("replyCard").classList.toggle("on", logArr.length > 0);
+    replyEl.scrollTop = replyEl.scrollHeight;
+  }
+  function addLog(r, t) {
+    logArr.push({ r, t }); logArr = logArr.slice(-60);
+    try { localStorage.setItem("jarvisLog", JSON.stringify(logArr)); } catch (e) {}
+    renderLog();
+  }
 
   // ---------- state ----------
   let mode = "idle";          // idle (waiting for wake word) | active (in conversation)
@@ -664,7 +689,7 @@ self.onmessage = async (e) => {
 
   async function say(line) {
     busy = true; clearTimeout(activeTimer); stopRec();
-    $("replyCard").classList.add("on"); replyEl.textContent = line;
+    addLog("j", line);
     setState("speaking", "Speaking… (tap to stop)");
     await speak(line);
     busy = false;
@@ -676,13 +701,12 @@ self.onmessage = async (e) => {
 
   async function handle(question) {
     busy = true; clearTimeout(activeTimer); stopRec();
-    replyEl.textContent = ""; $("replyCard").classList.remove("on");
+    addLog("u", question);
     setState("thinking", "Thinking…");
     const mr = await musicIntent(question);
     const answer = mr ? mr.say : await ask(question);
     if (sleeping) { busy = false; return; }
-    $("replyCard").classList.add("on");
-    replyEl.textContent = answer + (lastErrs.length && /having trouble/.test(answer) ? "\n\n[" + lastErrs.join(" | ") + "]" : "");
+    addLog("j", answer + (lastErrs.length && /having trouble/.test(answer) ? "\n[" + lastErrs.join(" | ") + "]" : ""));
     setState("speaking", "Speaking… (tap to stop)");
     await speak(answer);
     if (mr && mr.after) { try { await mr.after(); } catch (e) { console.warn(e); } }
@@ -696,9 +720,10 @@ self.onmessage = async (e) => {
 
   // ---------- music (YouTube) ----------
   let ytPlayer = null, ytQueue = [], ytIdx = 0;
-  const YT_VOL = 70, YT_DUCK = 18;
+  let ytVol = Number(S.ytVol) || 70, ytWant = false;
+  const setVol = v => { ytVol = Math.max(0, Math.min(100, Math.round(v))); S.ytVol = ytVol; save(); applyDuck(); };
   const decodeHtml = t => { const x = document.createElement("textarea"); x.innerHTML = t; return x.value; };
-  const applyDuck = () => { try { if (ytPlayer && ytPlayer.setVolume) ytPlayer.setVolume((busy || mode === "active") ? YT_DUCK : YT_VOL); } catch (e) {} };
+  const applyDuck = () => { try { if (ytPlayer && ytPlayer.setVolume) ytPlayer.setVolume((busy || mode === "active") ? Math.max(2, Math.round(ytVol * 0.3)) : ytVol); } catch (e) {} };
   function loadYtApi() {
     return new Promise(res => {
       if (window.YT && window.YT.Player) return res();
@@ -715,7 +740,8 @@ self.onmessage = async (e) => {
         events: {
           onReady: () => ready(),
           onStateChange: e => {
-            if (e.data === 0) { if (ytIdx + 1 < ytQueue.length) playYt(ytIdx + 1); else showNp(false); }
+            if (e.data === 2 && ytWant) setTimeout(() => { try { if (ytWant && ytPlayer.getPlayerState() === 2) ytPlayer.playVideo(); } catch (x) {} }, 350);
+            if (e.data === 0) { if (ytIdx + 1 < ytQueue.length) playYt(ytIdx + 1); else { ytWant = false; showNp(false); } }
             if (e.data === 1) { try { $("nptitle").textContent = e.target.getVideoData().title || ""; } catch (x) {} applyDuck(); }
           },
           onError: () => { if (ytIdx + 1 < ytQueue.length) playYt(ytIdx + 1); else { showNp(false); $("ready").textContent = "MUSIC: CAN'T PLAY THAT"; } }
@@ -723,13 +749,14 @@ self.onmessage = async (e) => {
       });
     });
   }
+  setInterval(() => { try { if (ytWant && ytPlayer && ytPlayer.getPlayerState && ytPlayer.getPlayerState() === 2) ytPlayer.playVideo(); } catch (e) {} }, 1500);
   function showNp(on) { $("nowp").classList.toggle("on", on); }
   async function playYt(i) {
     await ensurePlayer();
     ytIdx = Math.max(0, Math.min(i, ytQueue.length - 1));
     const v = ytQueue[ytIdx]; if (!v) return;
     $("nptitle").textContent = v.title; showNp(true);
-    ytPlayer.loadVideoById(v.id); applyDuck();
+    ytWant = true; ytPlayer.loadVideoById(v.id); applyDuck();
   }
   async function ytSearch(q) {
     const url = "https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=8&q=" + encodeURIComponent(q) + "&key=" + encodeURIComponent(S.ytKey);
@@ -742,26 +769,48 @@ self.onmessage = async (e) => {
     const j = await r.json();
     return (j.items || []).map(it => ({ id: it.id.videoId, title: decodeHtml(it.snippet.title) }));
   }
-  const MUSIC_CTRL = /^(pause|stop|stop the music|stop music|stop playing|resume|continue|play again|next|skip|next song|skip song|previous|previous song|volume (up|down)|louder|quieter|turn (it )?(up|down))\b/i;
+
+  const NUMW = "(?:\\d{1,3}|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\\s-](?:one|two|three|four|five|six|seven|eight|nine))?|a hundred|one hundred|hundred|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)";
+  function toNum(w) {
+    w = String(w).toLowerCase().trim();
+    if (/^\d+$/.test(w)) return Math.min(100, parseInt(w, 10));
+    const O = { zero:0, one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10, eleven:11, twelve:12, thirteen:13, fourteen:14, fifteen:15, sixteen:16, seventeen:17, eighteen:18, nineteen:19 };
+    const T = { twenty:20, thirty:30, forty:40, fifty:50, sixty:60, seventy:70, eighty:80, ninety:90 };
+    if (/hundred/.test(w)) return 100;
+    const p = w.split(/[\s-]+/);
+    if (T[p[0]] !== undefined) return T[p[0]] + (p[1] ? (O[p[1]] || 0) : 0);
+    return O[p[0]] !== undefined ? O[p[0]] : null;
+  }
+  const VOL_IN_PLAY = [
+    new RegExp("(?:\\s+(?:at|with|on))?\\s+(?:the\\s+)?volume\\s*(?:of|at|to)?\\s*(" + NUMW + ")\\s*(?:%|percent)?", "i"),
+    new RegExp("\\s+(?:at|with|on)\\s+(" + NUMW + ")\\s*(?:%|percent)(?:\\s*volume)?", "i"),
+    new RegExp("\\s+(?:at|with|on)\\s+(" + NUMW + ")\\s*(?:%|percent)?\\s*volume", "i")
+  ];
+  const VOL_SET = new RegExp("^(?:set\\s+)?(?:the\\s+)?(?:music\\s+)?volume\\s*(?:to|at)?\\s*(" + NUMW + ")\\s*(?:%|percent)?$|^(?:set it to|turn it to|put it at|make it)\\s+(" + NUMW + ")\\s*(?:%|percent)?$", "i");
+  const MUSIC_CTRL = /^(pause|stop|stop the music|stop music|stop playing|resume|continue|play again|next|skip|next song|skip song|previous|previous song|volume (up|down)|louder|quieter|turn (it )?(up|down))\b|^(?:set\s+)?(?:the\s+)?(?:music\s+)?volume\s*(?:to|at)?\s*\w|^(?:set it to|turn it to|put it at|make it)\s+\w/i;
   async function musicIntent(q) {
     const t = q.trim().replace(/[.!?]+$/, "");
     if (ytPlayer && MUSIC_CTRL.test(t)) {
-      if (/^(pause)/i.test(t)) { ytPlayer.pauseVideo(); return { say: "Paused." }; }
-      if (/^(resume|continue|play again)/i.test(t)) { ytPlayer.playVideo(); return { say: "Resuming." }; }
+      const vs = VOL_SET.exec(t);
+      if (vs) { const n = toNum(vs[1] || vs[2]); if (n !== null) { setVol(n); return { say: "Volume " + n + " percent." }; } }
+      if (/^(pause)/i.test(t)) { ytWant = false; ytPlayer.pauseVideo(); return { say: "Paused." }; }
+      if (/^(resume|continue|play again)/i.test(t)) { ytWant = true; ytPlayer.playVideo(); return { say: "Resuming." }; }
       if (/^(next|skip)/i.test(t)) { if (ytIdx + 1 < ytQueue.length) return { say: "Next song.", after: () => playYt(ytIdx + 1) }; return { say: "That was the last one." }; }
       if (/^previous/i.test(t)) return { say: "Going back.", after: () => playYt(ytIdx - 1) };
-      if (/(up|louder)/i.test(t)) { try { ytPlayer.setVolume(Math.min(100, ytPlayer.getVolume() + 20)); } catch (e) {} return { say: "Louder." }; }
-      if (/(down|quieter)/i.test(t)) { try { ytPlayer.setVolume(Math.max(5, ytPlayer.getVolume() - 20)); } catch (e) {} return { say: "Quieter." }; }
-      ytPlayer.stopVideo(); showNp(false); return { say: "Music stopped." };
+      if (/(up|louder)/i.test(t)) { setVol(ytVol + 15); return { say: "Louder." }; }
+      if (/(down|quieter)/i.test(t)) { setVol(ytVol - 15); return { say: "Quieter." }; }
+      ytWant = false; ytPlayer.stopVideo(); showNp(false); return { say: "Music stopped." };
     }
-    const m = /^(?:please\s+)?(?:play|put on|queue up)\s+(.+?)(?:\s+(?:on|in|from)\s+(?:youtube|you tube|youtube music))?$/i.exec(t);
+    let vol = null, t2 = t;
+    for (const re of VOL_IN_PLAY) { const vm = re.exec(t2); if (vm) { const n = toNum(vm[1]); if (n !== null) { vol = n; t2 = t2.replace(re, ""); break; } } }
+    const m = /^(?:please\s+)?(?:play|put on|queue up)\s+(.+?)(?:\s+(?:on|in|from)\s+(?:youtube|you tube|youtube music))?$/i.exec(t2.trim());
     if (!m) return null;
     if (!S.ytKey) return { say: "I need a YouTube API key first. Please add it in the settings." };
     try {
       const items = await ytSearch(m[1]);
       if (!items.length) return { say: "I couldn't find that one." };
       ytQueue = items; ytIdx = 0;
-      return { say: "Playing " + items[0].title.replace(/\(.*?\)|\[.*?\]/g, "").slice(0, 70).trim() + ".", after: () => playYt(0) };
+      return { say: "Playing " + items[0].title.replace(/\(.*?\)|\[.*?\]/g, "").slice(0, 70).trim() + (vol !== null ? " at " + vol + " percent." : "."), after: async () => { if (vol !== null) setVol(vol); await playYt(0); } };
     } catch (e) {
       $("ready").textContent = "YT " + (e.status || "ERR") + (e.why ? ": " + e.why : "");
       const w = e.why || "";
@@ -896,11 +945,12 @@ self.onmessage = async (e) => {
   document.querySelectorAll(".chip").forEach(c => c.addEventListener("click", () => { S.theme = c.dataset.t; save(); applyTheme(); }));
   $("clapBtn").textContent = "CLAP: " + (S.clapOn ? "ON" : "OFF");
   $("clapBtn").addEventListener("click", () => setClap(!S.clapOn));
-  $("npPlay").addEventListener("click", () => { try { ytPlayer.getPlayerState() === 1 ? ytPlayer.pauseVideo() : ytPlayer.playVideo(); } catch (e) {} });
+  $("npPlay").addEventListener("click", () => { try { if (ytPlayer.getPlayerState() === 1) { ytWant = false; ytPlayer.pauseVideo(); } else { ytWant = true; ytPlayer.playVideo(); } } catch (e) {} });
   $("npNext").addEventListener("click", () => { if (ytIdx + 1 < ytQueue.length) playYt(ytIdx + 1); });
   $("npPrev").addEventListener("click", () => { if (ytIdx > 0) playYt(ytIdx - 1); });
-  $("npStop").addEventListener("click", () => { try { ytPlayer.stopVideo(); } catch (e) {} showNp(false); });
-  applyTheme(); renderGreeting();
+  $("npStop").addEventListener("click", () => { ytWant = false; try { ytPlayer.stopVideo(); } catch (e) {} showNp(false); });
+  $("logClear").addEventListener("click", () => { logArr = []; try { localStorage.removeItem("jarvisLog"); } catch (e) {} renderLog(); });
+  renderLog(); applyTheme(); renderGreeting();
   setState("idle", "Ready");
 })();
 </script>
