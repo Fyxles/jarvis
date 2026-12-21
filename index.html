@@ -679,7 +679,7 @@ self.onmessage = async (e) => {
       question = m ? ((m[1] || "").trim() || null) : text;
       if (!question) { enterActive(); return; }
     }
-    if (ytPlayer && MUSIC_CTRL.test(question)) { handle(question); return; }
+    if ((ytPlayer && MUSIC_CTRL.test(question)) || VOL_SET.test(question.trim().replace(/[.!?]+$/, ""))) { handle(question); return; }
     if (SLEEP_CMD.test(question.trim().replace(/[.!?,]+$/, ""))) { goSleep(); return; }
     if (/^(thanks?|thank you|goodbye|bye|that'?s all|stop|never ?mind|cancel)\b/i.test(question) && question.split(/\s+/).length <= 4) {
       beep(520); clearTimeout(activeTimer); mode = "idle"; setState("idle", "Say “Hey Jarvis”"); return;
@@ -721,7 +721,10 @@ self.onmessage = async (e) => {
   // ---------- music (YouTube) ----------
   let ytPlayer = null, ytQueue = [], ytIdx = 0;
   let ytVol = Number(S.ytVol) || 70, ytWant = false;
-  const setVol = v => { ytVol = Math.max(0, Math.min(100, Math.round(v))); S.ytVol = ytVol; save(); applyDuck(); };
+  const setVol = v => {
+    ytVol = Math.max(0, Math.min(100, Math.round(v))); S.ytVol = ytVol; save(); applyDuck();
+    setTimeout(() => { try { const g = Math.round(ytPlayer.getVolume()), m = ytPlayer.isMuted && ytPlayer.isMuted(); $("ready").textContent = "VOL SET " + ytVol + " / PLAYER " + g + (m ? " MUTED" : ""); } catch (e) { $("ready").textContent = "VOL SET " + ytVol + " (no player)"; } }, 500);
+  };
   const decodeHtml = t => { const x = document.createElement("textarea"); x.innerHTML = t; return x.value; };
   const applyDuck = () => { try { if (ytPlayer && ytPlayer.setVolume) ytPlayer.setVolume((busy || mode === "active") ? Math.max(2, Math.round(ytVol * 0.3)) : ytVol); } catch (e) {} };
   function loadYtApi() {
@@ -790,6 +793,7 @@ self.onmessage = async (e) => {
   const MUSIC_CTRL = /^(pause|stop|stop the music|stop music|stop playing|resume|continue|play again|next|skip|next song|skip song|previous|previous song|volume (up|down)|louder|quieter|turn (it )?(up|down))\b|^(?:set\s+)?(?:the\s+)?(?:music\s+)?volume\s*(?:to|at)?\s*\w|^(?:set it to|turn it to|put it at|make it)\s+\w/i;
   async function musicIntent(q) {
     const t = q.trim().replace(/[.!?]+$/, "");
+    if (!ytPlayer && VOL_SET.test(t)) return { say: "Nothing is playing yet." };
     if (ytPlayer && MUSIC_CTRL.test(t)) {
       const vs = VOL_SET.exec(t);
       if (vs) { const n = toNum(vs[1] || vs[2]); if (n !== null) { setVol(n); return { say: "Volume " + n + " percent." }; } }
