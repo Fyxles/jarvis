@@ -5,7 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
-<meta name="theme-color" content="#05080f">
+<meta name="theme-color" content="#030a0e">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
 <title>Jarvis</title>
 <style>
   :root { --bg:#030a0e; --dim:#5f8a98; --fg:#d9f6ff; --c:#3de0ff; --c2:#1b8fb3; --cl:#a8f6ff; --alt:#ffb347; --rgb:61,224,255; }
@@ -1250,6 +1253,7 @@ self.onmessage = async (e) => {
   renderTimers(); setInterval(schedTick, 1000); loadWeather(); setInterval(loadWeather, 1800000);
   applyTheme(); renderGreeting();
   setState("idle", "Ready");
+  try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {}); } catch (e) {}
 })();
 </script>
 </body>
