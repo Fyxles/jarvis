@@ -37,7 +37,7 @@
   #greet em { color:var(--c); font-style:normal; }
   #greetSub { font-size:13px; color:var(--dim); margin-top:2px; letter-spacing:.06em; }
   .ringwrap { flex:1; min-height:0; width:100%; display:flex; align-items:center; justify-content:center; padding:10px 0; }
-  #orb { position:relative; height:100%; max-height:min(80vw,340px); aspect-ratio:1; cursor:pointer; --col:var(--c); }
+  #orb { container-type:inline-size; position:relative; height:100%; max-height:min(80vw,340px); aspect-ratio:1; cursor:pointer; --col:var(--c); }
   .layer { position:absolute; inset:0; will-change:transform; }
   .layer svg { width:100%; height:100%; display:block; }
   .layer circle { fill:none; stroke:var(--col); }
@@ -46,9 +46,9 @@
   #orb .glow { position:absolute; left:50%; top:50%; width:46%; height:46%; margin:-23% 0 0 -23%; border-radius:50%; will-change:transform,opacity;
     background:radial-gradient(circle, rgba(var(--rgb),.22), rgba(var(--rgb),.04) 70%, transparent); border:2px solid var(--col); opacity:.7; }
   #orb .center { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); text-align:center; width:44%; }
-  #orb .center .k { font:9px "Share Tech Mono",monospace; letter-spacing:.3em; color:var(--dim); }
-  #orb .center .v { font-size:clamp(16px,5vw,26px); font-weight:600; letter-spacing:.12em; color:var(--cl); line-height:1.1; margin:2px 0; }
-  #orb .center .s { font:9px "Share Tech Mono",monospace; letter-spacing:.2em; color:var(--c); }
+  #orb .center .k { font-size:clamp(6px,2.6cqw,9px); font-family: "Share Tech Mono",monospace; letter-spacing:.3em; color:var(--dim); }
+  #orb .center .v { font-size:clamp(11px,8cqw,26px); font-weight:600; letter-spacing:.12em; color:var(--cl); line-height:1.1; margin:2px 0; }
+  #orb .center .s { font-size:clamp(6px,2.6cqw,9px); font-family: "Share Tech Mono",monospace; letter-spacing:.2em; color:var(--c); }
   #orb.idle .glow { animation:breathe 5s ease-in-out infinite; }
   #orb.listening { --col:var(--cl); } #orb.listening .glow { animation:pulse 1.4s ease-in-out infinite; }
   #orb.thinking { --col:var(--alt); } #orb.thinking .glow { animation:pulse .8s ease-in-out infinite; }
@@ -73,10 +73,11 @@
   .msg.u { color:var(--dim); font-size:15px; } .msg.j { color:var(--fg); }
   #reply { padding:8px 12px; font-size:17px; line-height:1.35; max-height:26vh; overflow-y:auto; white-space:pre-wrap; -webkit-overflow-scrolling:touch; }
   .hidden { display:none; }
-  #nowp { display:none; align-items:center; gap:10px; margin:4px 0; max-width:96%; }
-  #nowp.on { display:flex; } #nowp iframe { width:200px; height:113px; border:1px solid rgba(var(--rgb),.4); }
-  .npr { text-align:left; min-width:0; } #nptitle { font-size:14px; color:var(--cl); max-height:3.9em; overflow:hidden; }
-  .npb { display:flex; gap:6px; margin-top:6px; } .npb button { background:rgba(var(--rgb),.1); border:1px solid rgba(var(--rgb),.4); color:var(--c); padding:6px 10px; font-size:14px; }
+  body.hasPlayer #greetSub { display:none; } body.hasPlayer #greet { font-size:clamp(18px,5vw,24px); }
+  #nowp { display:none; align-items:center; gap:8px; margin:4px 0; width:100%; max-width:100%; box-sizing:border-box; padding:0 2px; }
+  #nowp.on { display:flex; } #nowp iframe { width:128px; height:72px; display:block; border:1px solid rgba(var(--rgb),.4); }
+  .npr { text-align:left; min-width:0; flex:1 1 0; } #nptitle { font-size:13px; color:var(--cl); max-height:3.9em; overflow:hidden; }
+  .npb { display:flex; flex-wrap:wrap; gap:5px; margin-top:5px; } .npb button { background:rgba(var(--rgb),.1); border:1px solid rgba(var(--rgb),.4); color:var(--c); padding:6px 9px; font-size:14px; min-width:36px; } #npStop { border-color:#ff5252; color:#ff8a80; }
   #mic { cursor:pointer; padding:0; width:9px; height:9px; border-radius:50%; background:#37474f; display:inline-block; }
   #mic.on { background:#3dffb8; box-shadow:0 0 8px #3dffb8; }
   .ctrls { position:relative; display:flex; justify-content:center; gap:8px; margin-top:8px; }
@@ -812,7 +813,7 @@ self.onmessage = async (e) => {
     });
   }
   setInterval(() => { try { if (ytWant && ytPlayer && ytPlayer.getPlayerState && ytPlayer.getPlayerState() === 2) ytPlayer.playVideo(); } catch (e) {} }, 1500);
-  function showNp(on) { $("nowp").classList.toggle("on", on); }
+  function showNp(on) { $("nowp").classList.toggle("on", on); document.body.classList.toggle("hasPlayer", on); }
   async function playYt(i) {
     await ensurePlayer();
     ytIdx = Math.max(0, Math.min(i, ytQueue.length - 1));
