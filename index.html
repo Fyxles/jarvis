@@ -743,7 +743,7 @@ self.onmessage = async (e) => {
       question = m ? ((m[1] || "").trim() || null) : text;
       if (!question) { enterActive(); return; }
     }
-    if ((ytPlayer && MUSIC_CTRL.test(question)) || VOL_SET.test(question.trim().replace(/[.!?]+$/, ""))) { handle(question); return; }
+    if ((ytPlayer && MUSIC_CTRL.test(normMusic(question))) || VOL_SET.test(question.trim().replace(/[.!?]+$/, ""))) { handle(question); return; }
     if (SLEEP_CMD.test(question.trim().replace(/[.!?,]+$/, ""))) { goSleep(); return; }
     if (/^(thanks?|thank you|goodbye|bye|that'?s all|stop|never ?mind|cancel)\b/i.test(question) && question.split(/\s+/).length <= 4) {
       beep(520); clearTimeout(activeTimer); mode = "idle"; setState("idle", "Say “Hey Jarvis”"); return;
@@ -767,7 +767,8 @@ self.onmessage = async (e) => {
     busy = true; clearTimeout(activeTimer); stopRec();
     addLog("u", question);
     setState("thinking", "Thinking…");
-    const mr = (await localIntent(question)) || (await musicIntent(question));
+    let mr = await localIntent(question);
+    if (!mr) { mr = await musicIntent(question); if (mr) mr.music = true; }
     const answer = mr ? mr.say : await ask(question);
     if (sleeping) { busy = false; return; }
     addLog("j", answer + (lastErrs.length && /having trouble/.test(answer) ? "\n[" + lastErrs.join(" | ") + "]" : ""));
@@ -776,7 +777,8 @@ self.onmessage = async (e) => {
     if (mr && mr.after) { try { await mr.after(); } catch (e) { console.warn(e); } }
     busy = false;
     if (sleeping) return;
-    enterActive();
+    if (mr && mr.music) { clearTimeout(activeTimer); mode = "idle"; setState("idle", "Say “Hey Jarvis”"); heardEl.textContent = ""; }
+    else enterActive();
     freshMic(150);
   }
 
@@ -948,8 +950,12 @@ self.onmessage = async (e) => {
       return { say: "Playing your " + p.name + " playlist" + (shuffle ? ", shuffled." : "."), after: () => playYt(0) };
     } catch (e) { return ytErrSay(e); }
   }
+  const normMusic = x => String(x).trim().replace(/[.!?]+$/, "")
+    .replace(/^(?:please\s+)?(?:play\s+)?(?:the\s+)?next\s+(?:one|song|track)\b.*$/i, "next")
+    .replace(/^(?:please\s+)?(?:change|switch)\s+(?:the\s+|this\s+)?(?:song|track|music)\b.*$/i, "next")
+    .replace(/^(?:please\s+)?skip\b.*$/i, "skip");
   async function musicIntent(q) {
-    const t = q.trim().replace(/[.!?]+$/, "");
+    const t = normMusic(q);
     if (!ytPlayer && VOL_SET.test(t)) return { say: "Nothing is playing yet." };
     if (ytPlayer && MUSIC_CTRL.test(t)) {
       const vs = VOL_SET.exec(t);
