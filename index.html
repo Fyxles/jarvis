@@ -181,6 +181,10 @@
   <label>YouTube Data API key (for "play …" commands)</label>
   <input id="s_ytKey" type="password" autocomplete="off">
   <label><input type="checkbox" id="s_compat" style="width:auto;margin-right:8px">Mic compatibility mode (turn on if the heard text repeats)</label>
+  <label>My YouTube channel ID or @handle (finds your public playlists)</label>
+  <input id="s_ytChan" autocomplete="off" placeholder="UCxxxxxxxx or @yourname">
+  <label>Other playlists, one per line: name = link (for unlisted ones)</label>
+  <textarea id="s_plList" rows="3" style="width:100%;box-sizing:border-box" placeholder="christmas = https://www.youtube.com/playlist?list=PL..."></textarea>
   <label>Seconds of silence before Jarvis answers (default 3)</label>
   <input id="s_wait" type="number" min="1" max="8" step="0.5">
   <label>Idle clock screen after how many minutes? (0 = never)</label>
@@ -251,7 +255,7 @@
     groqModel: "llama-3.3-70b-versatile",
     orModel: "openrouter/free",
     wake: "jarvis, jervis",
-    lang: "en-US", voice: "", rate: 1.0, callMe: "", cmv: 1, ytKey: "", waitSec: 3, compat: false, idleMin: 3, homePlace: "Manila", homeLat: 14.5995, homeLon: 120.9842, alarmSong: "", clapOn: false, clapSens: "normal", theme: "cyan",
+    lang: "en-US", voice: "", rate: 1.0, callMe: "", cmv: 1, ytKey: "", waitSec: 3, compat: false, ytChan: "", plList: "", idleMin: 3, homePlace: "Manila", homeLat: 14.5995, homeLon: 120.9842, alarmSong: "", clapOn: false, clapSens: "normal", theme: "cyan",
     fOn: true, fKey: "", fId: "612b878b113047d9a770c069c8b4fdfe", fModel: "s2.1-pro-free",
     kOn: true, kVoice: "bm_george", kDtype: "q8",
     ttsOn: true, ttsModel: "gemini-3.8-flash-lite-tts, gemini-3.8-flash-tts", ttsVoice: "Charon",
@@ -320,13 +324,13 @@
 
   // ---------- sounds ----------
   let actx;
-  function beep(freq = 880, dur = 0.12) {
+  function beep(freq = 880, dur = 0.12, vol = 0.15) {
     try {
       actx = actx || new (window.AudioContext || window.webkitAudioContext)();
       if (actx.state === "suspended") actx.resume();
       const o = actx.createOscillator(), g = actx.createGain();
       o.frequency.value = freq; o.connect(g); g.connect(actx.destination);
-      g.gain.setValueAtTime(0.15, actx.currentTime);
+      g.gain.setValueAtTime(vol, actx.currentTime);
       g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur);
       o.start(); o.stop(actx.currentTime + dur);
     } catch (e) {}
@@ -851,6 +855,99 @@ self.onmessage = async (e) => {
   ];
   const VOL_SET = new RegExp("^(?:set\\s+)?(?:the\\s+)?(?:music\\s+)?volume\\s*(?:to|at)?\\s*(" + NUMW + ")\\s*(?:%|percent)?$|^(?:set it to|turn it to|put it at|make it)\\s+(" + NUMW + ")\\s*(?:%|percent)?$", "i");
   const MUSIC_CTRL = /^(pause|stop|stop the music|stop music|stop playing|resume|continue|play again|next|skip|next song|skip song|previous|previous song|volume (up|down)|louder|quieter|turn (it )?(up|down))\b|^(?:set\s+)?(?:the\s+)?(?:music\s+)?volume\s*(?:to|at)?\s*\w|^(?:set it to|turn it to|put it at|make it)\s+\w/i;
+  function ytErrSay(e) {
+    $("ready").textContent = "YT " + (e.status || "ERR") + (e.why ? ": " + e.why : "");
+    const w = e.why || "";
+    if (/quota/i.test(w)) return { say: "The YouTube search quota is used up for today." };
+    if (/accessNotConfigured|SERVICE_DISABLED/i.test(w)) return { say: "The YouTube Data API isn't switched on for that key's project." };
+    if (/referer|REFERRER/i.test(w)) return { say: "The key is blocked for this website address." };
+    if (/keyInvalid|API_KEY_INVALID|badRequest/i.test(w) || e.status === 400) return { say: "YouTube says that key isn't valid." };
+    return { say: e.status === 403 ? "YouTube refused the key. The reason is shown at the top." : "I couldn't reach YouTube." };
+  }
+  // ---- playlists ----
+  let plCache = null, plCacheAt = 0;
+  async function ytGet(path) {
+    const r = await timedFetch("https://www.googleapis.com/youtube/v3/" + path + "&key=" + encodeURIComponent(S.ytKey), {}, 15000);
+    if (!r.ok) {
+      let why = ""; try { const ej = await r.json(); const e0 = ej.error || {}; why = ((e0.errors || [])[0] || {}).reason || e0.status || ""; } catch (x) {}
+      throw Object.assign(new Error("yt " + r.status), { status: r.status, why });
+    }
+    return r.json();
+  }
+  const plIdOf = x => { const m = /[?&]list=([\w-]+)/.exec(x) || /^(PL[\w-]{10,}|OL[\w-]{10,}|UU[\w-]{10,})$/.exec(String(x).trim()); return m ? m[1] : null; };
+  async function getPlaylists() {
+    if (plCache && Date.now() - plCacheAt < 600000) return plCache;
+    const out = [];
+    for (const line of String(S.plList || "").split(/\n+/)) {
+      const parts = line.split("="); const link = parts.length > 1 ? parts.slice(1).join("=") : parts[0]; const id = plIdOf(link.trim());
+      if (!id) continue;
+      let name = parts.length > 1 ? parts[0].trim() : "";
+      if (!name) { try { const j = await ytGet("playlists?part=snippet&id=" + id); name = ((j.items || [])[0] || {}).snippet ? j.items[0].snippet.title : ""; } catch (e) {} }
+      out.push({ name: name || id, id });
+    }
+    let ch = String(S.ytChan || "").trim();
+    if (ch) {
+      let m;
+      if ((m = /channel\/(UC[\w-]+)/.exec(ch))) ch = m[1];
+      else if ((m = /@([\w.\-]+)/.exec(ch))) { const j = await ytGet("channels?part=id&forHandle=" + encodeURIComponent("@" + m[1])); ch = ((j.items || [])[0] || {}).id || ""; }
+      if (/^UC[\w-]+$/.test(ch)) {
+        let tok = "";
+        for (let pg = 0; pg < 3; pg++) {
+          const j = await ytGet("playlists?part=snippet&maxResults=50&channelId=" + ch + (tok ? "&pageToken=" + tok : ""));
+          (j.items || []).forEach(it => { if (!out.some(o => o.id === it.id)) out.push({ name: decodeHtml(it.snippet.title), id: it.id }); });
+          tok = j.nextPageToken || ""; if (!tok) break;
+        }
+      }
+    }
+    plCache = out; plCacheAt = Date.now(); return out;
+  }
+  const PL_STOP = new Set(["the", "my", "our", "a", "playlist", "playlists", "music", "songs", "song", "of", "and", "mix"]);
+  const plWords = x => String(x).toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(w => w && !PL_STOP.has(w));
+  function matchPlaylist(list, query) {
+    const qw = plWords(query); if (!qw.length) return null;
+    let best = null, bs = 0;
+    for (const p of list) {
+      const nw = plWords(p.name); if (!nw.length) continue;
+      const hit = qw.filter(w => nw.some(n => n === w || n.startsWith(w) || w.startsWith(n))).length;
+      const score = hit / Math.max(qw.length, 1) - (nw.length - hit) * 0.01;
+      if (score > bs) { bs = score; best = p; }
+    }
+    return bs >= 0.5 ? best : null;
+  }
+  async function loadPlaylistItems(id, shuffle) {
+    let items = [], tok = "";
+    for (let pg = 0; pg < 3; pg++) {
+      const j = await ytGet("playlistItems?part=snippet&maxResults=50&playlistId=" + id + (tok ? "&pageToken=" + tok : ""));
+      (j.items || []).forEach(it => { const sn = it.snippet || {}; if (sn.resourceId && sn.resourceId.videoId && !/^(private|deleted) video$/i.test(sn.title || "")) items.push({ id: sn.resourceId.videoId, title: decodeHtml(sn.title || "") }); });
+      tok = j.nextPageToken || ""; if (!tok) break;
+    }
+    if (shuffle) for (let i = items.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [items[i], items[k]] = [items[k], items[i]]; }
+    return items;
+  }
+  async function playlistIntent(t) {
+    const hasPl = /\bplaylists?\b|\bmy (?:youtube )?(?:account|library)\b/i.test(t);
+    const hasSrc = !!(S.ytChan || (S.plList || "").trim());
+    if (!hasPl && !hasSrc) return null;
+    const m = /^(?:(?:can|could|will|would) you\s+)?(?:please\s+)?(?:shuffle|play|put on|start|queue up)\s+(.+)$/i.exec(t);
+    if (!m) return null;
+    const shuffle = /\bshuffle(d)?\b/i.test(t);
+    const name = m[1].replace(/\b(?:in|on|from|off)\s+(?:my\s+)?(?:youtube(?: music)?|you tube|account|library|playlists?)\b/ig, " ").replace(/\bshuffle(d)?\b/ig, " ").replace(/\s+/g, " ").trim();
+    if (!S.ytKey) return hasPl ? { say: "I need a YouTube API key first. Please add it in the settings." } : null;
+    let list;
+    try { list = await getPlaylists(); } catch (e) { return hasPl ? ytErrSay(e) : null; }
+    const p = matchPlaylist(list, name);
+    if (!p) {
+      if (!hasPl) return null;
+      if (!list.length) return { say: "I can't see your playlists yet. Add your channel ID or the playlist links in the settings." };
+      return { say: "I couldn't find a playlist called " + plWords(name).join(" ") + ". I can see " + list.slice(0, 5).map(x => x.name).join(", ") + "." };
+    }
+    try {
+      const items = await loadPlaylistItems(p.id, shuffle);
+      if (!items.length) return { say: "That playlist looks empty, or it's private." };
+      ytQueue = items; ytIdx = 0;
+      return { say: "Playing your " + p.name + " playlist" + (shuffle ? ", shuffled." : "."), after: () => playYt(0) };
+    } catch (e) { return ytErrSay(e); }
+  }
   async function musicIntent(q) {
     const t = q.trim().replace(/[.!?]+$/, "");
     if (!ytPlayer && VOL_SET.test(t)) return { say: "Nothing is playing yet." };
@@ -865,9 +962,10 @@ self.onmessage = async (e) => {
       if (/(down|quieter)/i.test(t)) { setVol(ytVol - 15); return { say: "Quieter." }; }
       ytWant = false; ytPlayer.stopVideo(); showNp(false); return { say: "Music stopped." };
     }
+    { const pr = await playlistIntent(t); if (pr) return pr; }
     let vol = null, t2 = t;
     for (const re of VOL_IN_PLAY) { const vm = re.exec(t2); if (vm) { const n = toNum(vm[1]); if (n !== null) { vol = n; t2 = t2.replace(re, ""); break; } } }
-    const m = /^(?:please\s+)?(?:play|put on|queue up)\s+(.+?)(?:\s+(?:on|in|from)\s+(?:youtube|you tube|youtube music))?$/i.exec(t2.trim());
+    const m = /^(?:(?:can|could|will|would) you\s+)?(?:please\s+)?(?:play|put on|queue up)\s+(.+?)(?:\s+(?:on|in|from)\s+(?:youtube|you tube|youtube music))?$/i.exec(t2.trim());
     if (!m) return null;
     if (!S.ytKey) return { say: "I need a YouTube API key first. Please add it in the settings." };
     try {
@@ -876,13 +974,7 @@ self.onmessage = async (e) => {
       ytQueue = items; ytIdx = 0;
       return { say: "Playing " + items[0].title.replace(/\(.*?\)|\[.*?\]/g, "").slice(0, 70).trim() + (vol !== null ? " at " + vol + " percent." : "."), after: async () => { if (vol !== null) setVol(vol); await playYt(0); } };
     } catch (e) {
-      $("ready").textContent = "YT " + (e.status || "ERR") + (e.why ? ": " + e.why : "");
-      const w = e.why || "";
-      if (/quota/i.test(w)) return { say: "The YouTube search quota is used up for today." };
-      if (/accessNotConfigured|SERVICE_DISABLED/i.test(w)) return { say: "The YouTube Data API isn't switched on for that key's project." };
-      if (/referer|REFERRER/i.test(w)) return { say: "The key is blocked for this website address." };
-      if (/keyInvalid|API_KEY_INVALID|badRequest/i.test(w) || e.status === 400) return { say: "YouTube says that key isn't valid." };
-      return { say: e.status === 403 ? "YouTube refused the key. The reason is shown at the top." : "I couldn't reach YouTube." };
+      return ytErrSay(e);
     }
   }
 
@@ -1004,15 +1096,17 @@ self.onmessage = async (e) => {
   }
 
   // ---------- alarm sound ----------
-  let ringing = false, ringTimer = null, ringStop = null;
+  let ringing = false, ringTimer = null, ringStop = null, ringWas = false;
   function startRing() {
     if (ringing) return; ringing = true; document.body.classList.add("ringing");
-    const pat = () => { beep(988, 0.16); setTimeout(() => beep(988, 0.16), 230); setTimeout(() => beep(988, 0.16), 460); };
+    ringWas = ytWant; if (ringWas) { ytWant = false; try { ytPlayer.mute(); ytPlayer.pauseVideo(); } catch (e) {} }
+    const pat = () => { beep(988, 0.2, 0.9); setTimeout(() => beep(988, 0.2, 0.9), 260); setTimeout(() => beep(988, 0.2, 0.9), 520); };
     pat(); ringTimer = setInterval(pat, 1600); ringStop = setTimeout(() => dismissRing(false), 90000);
   }
   function dismissRing(snooze) {
     if (!ringing) return;
     ringing = false; document.body.classList.remove("ringing"); clearInterval(ringTimer); clearTimeout(ringStop);
+    try { if (ytPlayer) { ytPlayer.unMute(); if (ringWas) { ytWant = true; ytPlayer.playVideo(); } } } catch (e) {} ringWas = false;
     if (snooze) { DB.sched.push({ id: uid(), type: "timer", at: Date.now() + 300000, text: "snooze" }); saveDB(); }
   }
 
@@ -1240,7 +1334,7 @@ self.onmessage = async (e) => {
   }
   function openSettings() {
     $("s_gemini").value = S.gemini; $("s_models").value = S.models; $("s_groq").value = S.groq; $("s_groqModel").value = S.groqModel;
-    $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_theme").value = S.theme || "cyan"; $("s_ytKey").value = S.ytKey; $("s_wait").value = S.waitSec; $("s_compat").checked = !!S.compat; $("s_idle").value = S.idleMin; $("s_place").value = S.homePlace; $("s_latlon").value = S.homeLat + ", " + S.homeLon; $("s_alarmSong").value = S.alarmSong; $("s_clapOn").checked = !!S.clapOn; $("s_clapSens").value = S.clapSens || "normal"; $("s_call").value = S.callMe; $("s_lang").value = S.lang;
+    $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_theme").value = S.theme || "cyan"; $("s_ytKey").value = S.ytKey; $("s_wait").value = S.waitSec; $("s_ytChan").value = S.ytChan || ""; $("s_plList").value = S.plList || ""; $("s_compat").checked = !!S.compat; $("s_idle").value = S.idleMin; $("s_place").value = S.homePlace; $("s_latlon").value = S.homeLat + ", " + S.homeLon; $("s_alarmSong").value = S.alarmSong; $("s_clapOn").checked = !!S.clapOn; $("s_clapSens").value = S.clapSens || "normal"; $("s_call").value = S.callMe; $("s_lang").value = S.lang;
     $("s_rate").value = S.rate; $("s_prompt").value = S.prompt; fillVoices();
     $("s_fOn").checked = !!S.fOn; $("s_fKey").value = S.fKey; $("s_fId").value = S.fId; $("s_fModel").value = S.fModel; $("s_kOn").checked = !!S.kOn; $("s_kVoice").value = S.kVoice; $("s_kDtype").value = S.kDtype; $("s_ttsOn").checked = !!S.ttsOn; $("s_ttsVoice").value = S.ttsVoice; $("s_ttsModel").value = S.ttsModel; $("s_ttsStyle").value = S.ttsStyle;
     $("settings").style.display = "block";
@@ -1252,7 +1346,7 @@ self.onmessage = async (e) => {
     S.gemini = $("s_gemini").value.trim(); S.models = $("s_models").value.trim() || DEFAULTS.models;
     S.groq = $("s_groq").value.trim(); S.groqModel = $("s_groqModel").value.trim();
     S.or = $("s_or").value.trim(); S.orModel = $("s_orModel").value.trim();
-    S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.callMe = $("s_call").value.trim(); S.theme = $("s_theme").value; applyTheme(); S.ytKey = $("s_ytKey").value.trim(); S.waitSec = Number($("s_wait").value) || 3; S.compat = $("s_compat").checked; S.idleMin = Math.max(0, Number($("s_idle").value) || 0); S.homePlace = $("s_place").value.trim(); S.alarmSong = $("s_alarmSong").value.trim(); { const ll = $("s_latlon").value.split(/[,\s]+/).map(Number).filter(n => !isNaN(n)); if (ll.length >= 2) { S.homeLat = ll[0]; S.homeLon = ll[1]; } } loadWeather(); S.clapSens = $("s_clapSens").value; setClap($("s_clapOn").checked); S.lang = $("s_lang").value;
+    S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.callMe = $("s_call").value.trim(); S.theme = $("s_theme").value; applyTheme(); S.ytKey = $("s_ytKey").value.trim(); S.waitSec = Number($("s_wait").value) || 3; S.ytChan = $("s_ytChan").value.trim(); S.plList = $("s_plList").value; plCache = null; S.compat = $("s_compat").checked; S.idleMin = Math.max(0, Number($("s_idle").value) || 0); S.homePlace = $("s_place").value.trim(); S.alarmSong = $("s_alarmSong").value.trim(); { const ll = $("s_latlon").value.split(/[,\s]+/).map(Number).filter(n => !isNaN(n)); if (ll.length >= 2) { S.homeLat = ll[0]; S.homeLon = ll[1]; } } loadWeather(); S.clapSens = $("s_clapSens").value; setClap($("s_clapOn").checked); S.lang = $("s_lang").value;
     S.voice = $("s_voice").value; S.rate = Number($("s_rate").value) || 1; S.prompt = $("s_prompt").value.trim() || DEFAULTS.prompt;
     S.ttsOn = $("s_ttsOn").checked; S.ttsVoice = $("s_ttsVoice").value.trim() || DEFAULTS.ttsVoice; S.ttsModel = $("s_ttsModel").value.trim() || DEFAULTS.ttsModel; S.ttsStyle = $("s_ttsStyle").value;
     Object.keys(cooldown).forEach(k => { if (k.indexOf("tts:") === 0) delete cooldown[k]; });
