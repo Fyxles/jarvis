@@ -179,6 +179,7 @@
   <select id="s_clapSens"><option value="low">Low (loud claps only)</option><option value="normal">Normal</option><option value="high">High (picks up soft claps)</option></select>
   <label>YouTube Data API key (for "play …" commands)</label>
   <input id="s_ytKey" type="password" autocomplete="off">
+  <label><input type="checkbox" id="s_compat" style="width:auto;margin-right:8px">Mic compatibility mode (turn on if the heard text repeats)</label>
   <label>Seconds of silence before Jarvis answers (default 3)</label>
   <input id="s_wait" type="number" min="1" max="8" step="0.5">
   <label>Idle clock screen after how many minutes? (0 = never)</label>
@@ -249,7 +250,7 @@
     groqModel: "llama-3.3-70b-versatile",
     orModel: "openrouter/free",
     wake: "jarvis, jervis",
-    lang: "en-US", voice: "", rate: 1.0, callMe: "", cmv: 1, ytKey: "", waitSec: 3, idleMin: 3, homePlace: "Manila", homeLat: 14.5995, homeLon: 120.9842, alarmSong: "", clapOn: false, clapSens: "normal", theme: "cyan",
+    lang: "en-US", voice: "", rate: 1.0, callMe: "", cmv: 1, ytKey: "", waitSec: 3, compat: false, idleMin: 3, homePlace: "Manila", homeLat: 14.5995, homeLon: 120.9842, alarmSong: "", clapOn: false, clapSens: "normal", theme: "cyan",
     fOn: true, fKey: "", fId: "612b878b113047d9a770c069c8b4fdfe", fModel: "s2.1-pro-free",
     kOn: true, kVoice: "bm_george", kDtype: "q8",
     ttsOn: true, ttsModel: "gemini-3.8-flash-lite-tts, gemini-3.8-flash-tts", ttsVoice: "Charon",
@@ -621,22 +622,45 @@ self.onmessage = async (e) => {
     if (rec) { rec._consumed = rec._len || 0; rec._fin = ""; }
     if (text) onFinal(text);
   }
+  // Android Chrome sometimes reports the same phrase several times (or cumulatively); merge those.
+  function mergeCum(list, t) {
+    const n = String(t).toLowerCase().replace(/\s+/g, " ").trim();
+    if (!n) return;
+    if (!list.length) { list.push(String(t).trim()); return; }
+    const l = list[list.length - 1].toLowerCase().replace(/\s+/g, " ").trim();
+    if (n === l || l.startsWith(n)) return;
+    if (n.startsWith(l)) { list[list.length - 1] = String(t).trim(); return; }
+    list.push(String(t).trim());
+  }
+  function collapseRepeats(str) {
+    const w = str.split(" ").filter(Boolean), n = w.length;
+    const lw = w.map(x => x.toLowerCase().replace(/[.,!?]/g, ""));
+    for (let k = 1; k <= Math.floor(n / 2); k++) {
+      if (n % k) continue;
+      const reps = n / k; if (k < 2 && reps < 4) continue;
+      let ok = true;
+      for (let i = k; i < n && ok; i++) if (lw[i] !== lw[i % k]) ok = false;
+      if (ok) return w.slice(0, k).join(" ");
+    }
+    return str;
+  }
   function buildRec() {
     if (!SR) return null;
     const r = new SR();
-    r.continuous = true; r.interimResults = true; r.lang = S.lang; r.maxAlternatives = 1;
+    r.continuous = !S.compat; r.interimResults = true; r.lang = S.lang; r.maxAlternatives = 1;
     r._consumed = 0; r._len = 0;
     r.onresult = e => {
       if (r !== rec) return;
       wakeScreen();
       r._len = e.results.length;
-      let fin = "", interim = "";
+      const fins = [], ints = [];
       for (let i = r._consumed; i < e.results.length; i++) {
         const txt = e.results[i][0].transcript;
-        if (e.results[i].isFinal) fin += " " + txt; else interim += " " + txt;
+        if (e.results[i].isFinal) mergeCum(fins, txt); else mergeCum(ints, txt);
       }
-      r._fin = fin;
-      pending = (carry + " " + fin + " " + interim).replace(/\s+/g, " ").trim();
+      const all = fins.slice(); ints.forEach(t => mergeCum(all, t));
+      r._fin = " " + fins.join(" ");
+      pending = collapseRepeats((carry + " " + all.join(" ")).replace(/\s+/g, " ").trim());
       if (pending) { heardEl.textContent = pending; armSubmit(); }
     };
     r.onstart = () => { if (r === rec) { recActive = true; if (pending) armSubmit(); } };
@@ -1215,7 +1239,7 @@ self.onmessage = async (e) => {
   }
   function openSettings() {
     $("s_gemini").value = S.gemini; $("s_models").value = S.models; $("s_groq").value = S.groq; $("s_groqModel").value = S.groqModel;
-    $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_theme").value = S.theme || "cyan"; $("s_ytKey").value = S.ytKey; $("s_wait").value = S.waitSec; $("s_idle").value = S.idleMin; $("s_place").value = S.homePlace; $("s_latlon").value = S.homeLat + ", " + S.homeLon; $("s_alarmSong").value = S.alarmSong; $("s_clapOn").checked = !!S.clapOn; $("s_clapSens").value = S.clapSens || "normal"; $("s_call").value = S.callMe; $("s_lang").value = S.lang;
+    $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_theme").value = S.theme || "cyan"; $("s_ytKey").value = S.ytKey; $("s_wait").value = S.waitSec; $("s_compat").checked = !!S.compat; $("s_idle").value = S.idleMin; $("s_place").value = S.homePlace; $("s_latlon").value = S.homeLat + ", " + S.homeLon; $("s_alarmSong").value = S.alarmSong; $("s_clapOn").checked = !!S.clapOn; $("s_clapSens").value = S.clapSens || "normal"; $("s_call").value = S.callMe; $("s_lang").value = S.lang;
     $("s_rate").value = S.rate; $("s_prompt").value = S.prompt; fillVoices();
     $("s_fOn").checked = !!S.fOn; $("s_fKey").value = S.fKey; $("s_fId").value = S.fId; $("s_fModel").value = S.fModel; $("s_kOn").checked = !!S.kOn; $("s_kVoice").value = S.kVoice; $("s_kDtype").value = S.kDtype; $("s_ttsOn").checked = !!S.ttsOn; $("s_ttsVoice").value = S.ttsVoice; $("s_ttsModel").value = S.ttsModel; $("s_ttsStyle").value = S.ttsStyle;
     $("settings").style.display = "block";
@@ -1227,7 +1251,7 @@ self.onmessage = async (e) => {
     S.gemini = $("s_gemini").value.trim(); S.models = $("s_models").value.trim() || DEFAULTS.models;
     S.groq = $("s_groq").value.trim(); S.groqModel = $("s_groqModel").value.trim();
     S.or = $("s_or").value.trim(); S.orModel = $("s_orModel").value.trim();
-    S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.callMe = $("s_call").value.trim(); S.theme = $("s_theme").value; applyTheme(); S.ytKey = $("s_ytKey").value.trim(); S.waitSec = Number($("s_wait").value) || 3; S.idleMin = Math.max(0, Number($("s_idle").value) || 0); S.homePlace = $("s_place").value.trim(); S.alarmSong = $("s_alarmSong").value.trim(); { const ll = $("s_latlon").value.split(/[,\s]+/).map(Number).filter(n => !isNaN(n)); if (ll.length >= 2) { S.homeLat = ll[0]; S.homeLon = ll[1]; } } loadWeather(); S.clapSens = $("s_clapSens").value; setClap($("s_clapOn").checked); S.lang = $("s_lang").value;
+    S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.callMe = $("s_call").value.trim(); S.theme = $("s_theme").value; applyTheme(); S.ytKey = $("s_ytKey").value.trim(); S.waitSec = Number($("s_wait").value) || 3; S.compat = $("s_compat").checked; S.idleMin = Math.max(0, Number($("s_idle").value) || 0); S.homePlace = $("s_place").value.trim(); S.alarmSong = $("s_alarmSong").value.trim(); { const ll = $("s_latlon").value.split(/[,\s]+/).map(Number).filter(n => !isNaN(n)); if (ll.length >= 2) { S.homeLat = ll[0]; S.homeLon = ll[1]; } } loadWeather(); S.clapSens = $("s_clapSens").value; setClap($("s_clapOn").checked); S.lang = $("s_lang").value;
     S.voice = $("s_voice").value; S.rate = Number($("s_rate").value) || 1; S.prompt = $("s_prompt").value.trim() || DEFAULTS.prompt;
     S.ttsOn = $("s_ttsOn").checked; S.ttsVoice = $("s_ttsVoice").value.trim() || DEFAULTS.ttsVoice; S.ttsModel = $("s_ttsModel").value.trim() || DEFAULTS.ttsModel; S.ttsStyle = $("s_ttsStyle").value;
     Object.keys(cooldown).forEach(k => { if (k.indexOf("tts:") === 0) delete cooldown[k]; });
