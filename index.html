@@ -181,6 +181,7 @@
   <label>YouTube Data API key (for "play …" commands)</label>
   <input id="s_ytKey" type="password" autocomplete="off">
   <label><input type="checkbox" id="s_compat" style="width:auto;margin-right:8px">Mic compatibility mode (turn on if the heard text repeats)</label>
+  <label><input type="checkbox" id="s_quiet" style="width:auto;margin-right:8px">Quiet music mode: no mic dings while music plays (double-clap to talk to him)</label>
   <label>My YouTube channel ID or @handle (finds your public playlists)</label>
   <input id="s_ytChan" autocomplete="off" placeholder="UCxxxxxxxx or @yourname">
   <label>Other playlists, one per line: name = link (for unlisted ones)</label>
@@ -255,7 +256,7 @@
     groqModel: "llama-3.3-70b-versatile",
     orModel: "openrouter/free",
     wake: "jarvis, jervis",
-    lang: "en-US", voice: "", rate: 1.0, callMe: "", cmv: 1, ytKey: "", waitSec: 3, compat: false, ytChan: "", plList: "", idleMin: 3, homePlace: "Manila", homeLat: 14.5995, homeLon: 120.9842, alarmSong: "", clapOn: false, clapSens: "normal", theme: "cyan",
+    lang: "en-US", voice: "", rate: 1.0, callMe: "", cmv: 1, ytKey: "", waitSec: 3, compat: false, quietMusic: false, ytChan: "", plList: "", idleMin: 3, homePlace: "Manila", homeLat: 14.5995, homeLon: 120.9842, alarmSong: "", clapOn: false, clapSens: "normal", theme: "cyan",
     fOn: true, fKey: "", fId: "612b878b113047d9a770c069c8b4fdfe", fModel: "s2.1-pro-free",
     kOn: true, kVoice: "bm_george", kDtype: "q8",
     ttsOn: true, ttsModel: "gemini-3.8-flash-lite-tts, gemini-3.8-flash-tts", ttsVoice: "Charon",
@@ -857,6 +858,8 @@ self.onmessage = async (e) => {
   ];
   const VOL_SET = new RegExp("^(?:set\\s+)?(?:the\\s+)?(?:music\\s+)?volume\\s*(?:to|at)?\\s*(" + NUMW + ")\\s*(?:%|percent)?$|^(?:set it to|turn it to|put it at|make it)\\s+(" + NUMW + ")\\s*(?:%|percent)?$", "i");
   const MUSIC_CTRL = /^(pause|stop|stop the music|stop music|stop playing|resume|continue|play again|next|skip|next song|skip song|previous|previous song|volume (up|down)|louder|quieter|turn (it )?(up|down))\b|^(?:set\s+)?(?:the\s+)?(?:music\s+)?volume\s*(?:to|at)?\s*\w|^(?:set it to|turn it to|put it at|make it)\s+\w/i;
+  const NOWPLAY = /\bwhat(?:'s|s| is| are)?\s+(?:the\s+)?(?:song|music|track)\s+(?:is\s+)?(?:playing|this|that|right now)|\bwhat(?:'s|s| is| are you)?\s*(?:currently\s+|now\s+)?playing\b|\bwhat song\b|\bwhich song\b|\bname of (?:this|the|that) (?:song|track)\b|\bwho(?:'s|s| is) (?:singing|this singer)\b|\bwhat am i listening to\b|\bwhat(?:'s|s| is) (?:this|that) (?:song|track)\b|\bwhat(?:'s|s| is) the (?:current )?(?:song|track)\b/i;
+  const SHUFFLE_CMD = /^(?:please\s+)?(?:(?:can|could|will|would) you\s+)?(?:(?:turn on|enable|start)\s+)?shuffle(?:\s+(?:it|this|them|the (?:music|playlist|queue|songs?)|my (?:music|playlist|songs)|on|mode))*$/i;
   function ytErrSay(e) {
     $("ready").textContent = "YT " + (e.status || "ERR") + (e.why ? ": " + e.why : "");
     const w = e.why || "";
@@ -867,7 +870,7 @@ self.onmessage = async (e) => {
     return { say: e.status === 403 ? "YouTube refused the key. The reason is shown at the top." : "I couldn't reach YouTube." };
   }
   // ---- playlists ----
-  let plCache = null, plCacheAt = 0;
+  let plCache = null, plCacheAt = 0, plFailAt = 0;
   async function ytGet(path) {
     const r = await timedFetch("https://www.googleapis.com/youtube/v3/" + path + "&key=" + encodeURIComponent(S.ytKey), {}, 15000);
     if (!r.ok) {
@@ -936,7 +939,8 @@ self.onmessage = async (e) => {
     const name = m[1].replace(/\b(?:in|on|from|off)\s+(?:my\s+)?(?:youtube(?: music)?|you tube|account|library|playlists?)\b/ig, " ").replace(/\bshuffle(d)?\b/ig, " ").replace(/\s+/g, " ").trim();
     if (!S.ytKey) return hasPl ? { say: "I need a YouTube API key first. Please add it in the settings." } : null;
     let list;
-    try { list = await getPlaylists(); } catch (e) { return hasPl ? ytErrSay(e) : null; }
+    if (!hasPl && Date.now() - plFailAt < 60000) return null;
+    try { list = await getPlaylists(); } catch (e) { plFailAt = Date.now(); return hasPl ? ytErrSay(e) : null; }
     const p = matchPlaylist(list, name);
     if (!p) {
       if (!hasPl) return null;
@@ -956,6 +960,16 @@ self.onmessage = async (e) => {
     .replace(/^(?:please\s+)?skip\b.*$/i, "skip");
   async function musicIntent(q) {
     const t = normMusic(q);
+    if (ytPlayer && ytQueue.length && NOWPLAY.test(t) && !/\b(should|recommend|suggest|good|best|favou?rite)\b/i.test(t)) {
+      const cur = ytQueue[ytIdx]; const nm = cur ? cur.title.replace(/\(.*?\)|\[.*?\]/g, "").replace(/\s+/g, " ").trim() : "";
+      if (nm) return { say: (ytWant ? "This is " : "That was ") + nm + "." };
+    }
+    if (ytPlayer && ytQueue.length > 1 && SHUFFLE_CMD.test(t)) {
+      const cur = ytQueue[ytIdx], rest = ytQueue.filter((_, i) => i !== ytIdx);
+      for (let i = rest.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [rest[i], rest[k]] = [rest[k], rest[i]]; }
+      ytQueue = [cur].concat(rest); ytIdx = 0;
+      return { say: "Shuffled. Playing the rest in random order." };
+    }
     if (!ytPlayer && VOL_SET.test(t)) return { say: "Nothing is playing yet." };
     if (ytPlayer && MUSIC_CTRL.test(t)) {
       const vs = VOL_SET.exec(t);
@@ -1246,13 +1260,14 @@ self.onmessage = async (e) => {
   const openOrg = () => { renderOrg(); $("org").style.display = "block"; };
 
   // ---------- clap to wake (works while sleeping) ----------
+  let quiet = false;
   let clapStream = null, clapCtx = null, clapAn = null, clapBuf = null, clapTimer = null, clapFloor = 0.01, lastPeak = 0, lastClap = 0;
   const CLAP_THR = { low: 0.55, normal: 0.38, high: 0.24 };
   async function startClap() {
-    if (clapTimer || !S.clapOn) return;
+    if (clapTimer || (!S.clapOn && !quiet)) return;
     try { clapStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
     catch (e) { $("ready").textContent = "CLAP: MIC BLOCKED"; return; }
-    if (!sleeping || !S.clapOn) { try { clapStream.getTracks().forEach(t => t.stop()); } catch (e) {} clapStream = null; return; }
+    if (!((sleeping && S.clapOn) || quiet)) { try { clapStream.getTracks().forEach(t => t.stop()); } catch (e) {} clapStream = null; return; }
     clapCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (clapCtx.state === "suspended") { try { await clapCtx.resume(); } catch (e) {} }
     const src = clapCtx.createMediaStreamSource(clapStream);
@@ -1285,7 +1300,22 @@ self.onmessage = async (e) => {
       if (lastClap && now - lastClap > 1000) lastClap = 0;
     }
   }
+  function enterQuiet() {
+    quiet = true; wantListen = false; stopRec(); clearPending();
+    setState("idle", "Music playing. Clap twice to talk."); startClap().then(() => { if (quiet && !clapTimer) leaveQuiet(false); });
+  }
+  function leaveQuiet(wake) {
+    quiet = false; stopClap(); wantListen = true;
+    if (wake) { beep(880, 0.1); enterActive(); } else setState("idle", "Say “Hey Jarvis”");
+    freshMic(200);
+  }
+  setInterval(() => {
+    if (!S.quietMusic || sleeping) return;
+    if (!quiet && wantListen && ytWant && !busy && mode === "idle" && !ringing) enterQuiet();
+    else if (quiet && !ytWant) leaveQuiet(false);
+  }, 1000);
   function onDoubleClap() {
+    if (quiet && !sleeping) { leaveQuiet(true); return; }
     if (!sleeping) return;
     beep(880, 0.1); setSleep(false); greet();
   }
@@ -1299,6 +1329,7 @@ self.onmessage = async (e) => {
     $("sleepBtn").textContent = on ? "WAKE" : "SLEEP";
     if (on) {
       wantListen = false; speakCancel = true; try { speechSynthesis.cancel(); curSrc && curSrc.stop(); } catch (e) {}
+      if (quiet) { quiet = false; stopClap(); }
       stopRec(); clearTimeout(activeTimer); mode = "idle"; busy = false;
       setState("idle", S.clapOn ? "Sleeping. Clap twice or tap WAKE." : "Sleeping. Tap WAKE to resume."); $("cstate").textContent = "SLEEP"; $("csub").textContent = S.clapOn ? "CLAP TO WAKE" : "MIC OFF";
       if (S.clapOn) startClap();
@@ -1340,7 +1371,7 @@ self.onmessage = async (e) => {
   }
   function openSettings() {
     $("s_gemini").value = S.gemini; $("s_models").value = S.models; $("s_groq").value = S.groq; $("s_groqModel").value = S.groqModel;
-    $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_theme").value = S.theme || "cyan"; $("s_ytKey").value = S.ytKey; $("s_wait").value = S.waitSec; $("s_ytChan").value = S.ytChan || ""; $("s_plList").value = S.plList || ""; $("s_compat").checked = !!S.compat; $("s_idle").value = S.idleMin; $("s_place").value = S.homePlace; $("s_latlon").value = S.homeLat + ", " + S.homeLon; $("s_alarmSong").value = S.alarmSong; $("s_clapOn").checked = !!S.clapOn; $("s_clapSens").value = S.clapSens || "normal"; $("s_call").value = S.callMe; $("s_lang").value = S.lang;
+    $("s_or").value = S.or; $("s_orModel").value = S.orModel; $("s_wake").value = S.wake; $("s_theme").value = S.theme || "cyan"; $("s_ytKey").value = S.ytKey; $("s_wait").value = S.waitSec; $("s_ytChan").value = S.ytChan || ""; $("s_plList").value = S.plList || ""; $("s_compat").checked = !!S.compat; $("s_quiet").checked = !!S.quietMusic; $("s_idle").value = S.idleMin; $("s_place").value = S.homePlace; $("s_latlon").value = S.homeLat + ", " + S.homeLon; $("s_alarmSong").value = S.alarmSong; $("s_clapOn").checked = !!S.clapOn; $("s_clapSens").value = S.clapSens || "normal"; $("s_call").value = S.callMe; $("s_lang").value = S.lang;
     $("s_rate").value = S.rate; $("s_prompt").value = S.prompt; fillVoices();
     $("s_fOn").checked = !!S.fOn; $("s_fKey").value = S.fKey; $("s_fId").value = S.fId; $("s_fModel").value = S.fModel; $("s_kOn").checked = !!S.kOn; $("s_kVoice").value = S.kVoice; $("s_kDtype").value = S.kDtype; $("s_ttsOn").checked = !!S.ttsOn; $("s_ttsVoice").value = S.ttsVoice; $("s_ttsModel").value = S.ttsModel; $("s_ttsStyle").value = S.ttsStyle;
     $("settings").style.display = "block";
@@ -1352,7 +1383,7 @@ self.onmessage = async (e) => {
     S.gemini = $("s_gemini").value.trim(); S.models = $("s_models").value.trim() || DEFAULTS.models;
     S.groq = $("s_groq").value.trim(); S.groqModel = $("s_groqModel").value.trim();
     S.or = $("s_or").value.trim(); S.orModel = $("s_orModel").value.trim();
-    S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.callMe = $("s_call").value.trim(); S.theme = $("s_theme").value; applyTheme(); S.ytKey = $("s_ytKey").value.trim(); S.waitSec = Number($("s_wait").value) || 3; S.ytChan = $("s_ytChan").value.trim(); S.plList = $("s_plList").value; plCache = null; S.compat = $("s_compat").checked; S.idleMin = Math.max(0, Number($("s_idle").value) || 0); S.homePlace = $("s_place").value.trim(); S.alarmSong = $("s_alarmSong").value.trim(); { const ll = $("s_latlon").value.split(/[,\s]+/).map(Number).filter(n => !isNaN(n)); if (ll.length >= 2) { S.homeLat = ll[0]; S.homeLon = ll[1]; } } loadWeather(); S.clapSens = $("s_clapSens").value; setClap($("s_clapOn").checked); S.lang = $("s_lang").value;
+    S.wake = $("s_wake").value.trim() || DEFAULTS.wake; S.callMe = $("s_call").value.trim(); S.theme = $("s_theme").value; applyTheme(); S.ytKey = $("s_ytKey").value.trim(); S.waitSec = Number($("s_wait").value) || 3; S.ytChan = $("s_ytChan").value.trim(); S.plList = $("s_plList").value; plCache = null; S.compat = $("s_compat").checked; S.quietMusic = $("s_quiet").checked; if (!S.quietMusic && quiet) leaveQuiet(false); S.idleMin = Math.max(0, Number($("s_idle").value) || 0); S.homePlace = $("s_place").value.trim(); S.alarmSong = $("s_alarmSong").value.trim(); { const ll = $("s_latlon").value.split(/[,\s]+/).map(Number).filter(n => !isNaN(n)); if (ll.length >= 2) { S.homeLat = ll[0]; S.homeLon = ll[1]; } } loadWeather(); S.clapSens = $("s_clapSens").value; setClap($("s_clapOn").checked); S.lang = $("s_lang").value;
     S.voice = $("s_voice").value; S.rate = Number($("s_rate").value) || 1; S.prompt = $("s_prompt").value.trim() || DEFAULTS.prompt;
     S.ttsOn = $("s_ttsOn").checked; S.ttsVoice = $("s_ttsVoice").value.trim() || DEFAULTS.ttsVoice; S.ttsModel = $("s_ttsModel").value.trim() || DEFAULTS.ttsModel; S.ttsStyle = $("s_ttsStyle").value;
     Object.keys(cooldown).forEach(k => { if (k.indexOf("tts:") === 0) delete cooldown[k]; });
